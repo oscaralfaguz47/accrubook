@@ -20,6 +20,13 @@ if [ "$label" != "$revision" ]; then
   exit 1
 fi
 
+# psycopg's bundled OpenSSL trusts only the CA bundle that SSL_CERT_FILE names. Without
+# it, verify-full connections to Neon fail (ADR 0007).
+if ! docker run --rm "$image" sh -c 'test -s "$SSL_CERT_FILE"'; then
+  echo "SSL_CERT_FILE is unset or does not name a non-empty file in the image." >&2
+  exit 1
+fi
+
 cleanup() {
   local status=$?
   if [ "$status" -ne 0 ]; then
