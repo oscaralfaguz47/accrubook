@@ -19,9 +19,12 @@ dependencies = [
 # and never builds or installs the project itself.
 package = false
 # Every machine (host, Docker, CI) must run uv 0.13.x. The Dockerfile pins the exact
-# version, and Dependabot updates it within this range. Moving to 0.14 is a deliberate
-# upgrade: change this range in the same pull request.
-required-version = ">=0.13.10,<0.14"
+# version and CI installs the highest version in this range. The floor is the uv that
+# Dependabot bundles (dependabot-core's uv/helpers/requirements.txt), never higher:
+# a higher floor stops Dependabot's backend updates (ADR 0006). Moving to 0.14 is a
+# deliberate upgrade that waits until Dependabot ships 0.14: change this range in the
+# same pull request.
+required-version = ">=0.13.7,<0.14"
 
 [dependency-groups]
 dev = [
