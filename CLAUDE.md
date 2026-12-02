@@ -43,7 +43,9 @@ is bind-mounted at `/app`. The frontend runs on the host with Node 26 (`frontend
 
 - The backend is a virtual uv project (`package = false`): uv installs its dependencies, never the
   project itself. The image builds with `uv sync --locked`, so a `uv.lock` out of date with
-  `pyproject.toml` fails the build. Moving to uv 0.14 is a deliberate upgrade (ADR 0006).
+  `pyproject.toml` fails the build. The floor of `required-version` is the uv that Dependabot
+  bundles, never higher, or Dependabot stops updating the backend. Moving to uv 0.14 is a
+  deliberate upgrade that waits until Dependabot ships 0.14 (ADR 0006).
 - Configuration comes only from environment variables, read through `config/env.py`, and fails
   fast when a required value is missing. There is one `settings.py`.
 - Ruff rules: E, F, I, B, UP, DJ, S, SIM; line length 100.
