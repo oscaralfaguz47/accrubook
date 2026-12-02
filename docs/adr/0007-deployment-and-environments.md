@@ -2,7 +2,8 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-26
-- **Amended:** 2026-11-27 (step 5h: image registry, region check, uptime)
+- **Amended:** 2026-11-27 (step 5h: image registry, region check, uptime); 2026-12-02 (step 5i:
+  Neon connections, TLS, owner role)
 - **Related:** ADR 0002 (hosting), ADR 0003 (sync Django), ADR 0005 (frontend, isolated tools),
   ADR 0006 (CI and quality gates)
 - **Spike:** Railway project `accrubook-spike`, deleted after the spike
@@ -50,6 +51,21 @@ Step 5h (image registry) added two more:
 14. **A package that a workflow creates in a public repository starts public.** A public package
     can never be made private again; it can only be deleted (while no version has more than
     5,000 downloads).
+
+Step 5i (Neon) added four more, checked from the production image against Neon staging:
+
+15. **psycopg's binary wheel does not find the system CA bundle.** `psycopg[binary]` 3.3.9 bundles
+    libpq 18.0.6 and its own OpenSSL, which looks for trusted CAs in `/usr/lib/psycopg-openssl`, a
+    folder the image does not have. With `sslrootcert=system`, `verify-full` fails until
+    `SSL_CERT_FILE` points to Debian's bundle; with an empty CA file it fails again (negative
+    control).
+16. **Neon's owner role has `BYPASSRLS` itself.** `neondb_owner` has `rolbypassrls`,
+    `rolcreaterole`, `rolcreatedb` and `rolreplication`, is not a superuser, and is a member of
+    `neon_superuser` (refines fact 5).
+17. **Neon's console connection strings use `sslmode=require`.** It encrypts but does not verify
+    the server: with it, a connection succeeded even with an empty CA file.
+18. **Neon Free limits.** Scale to zero after 5 minutes cannot be disabled; each project gets 100
+    CU-hours a month; a suspended compute wakes in "a few hundred milliseconds".
 
 ## Decision
 
@@ -118,17 +134,24 @@ Rollback means deploying a previous digest. This is only safe because of the nex
 - Migrations must be **backward compatible** (expand/contract): the old version keeps serving
   traffic against the migrated schema while the new one starts, and during a rollback.
 - Migrations connect through Neon's **direct** endpoint; the application uses the **pooled**
-  endpoint.
+  endpoint. Settings read one variable, `DATABASE_URL`: the process that runs `migrate` gets the
+  direct URL in it. Step 5i ran `migrate` this way on staging from the production image, and a
+  second run applied nothing.
 
 ### Database connections
 
-- TLS with `sslmode=verify-full` on every connection.
-- Through the pooler: `disable_server_side_cursors=True`; `conn_max_age` stays below Neon's
-  5-minute scale-to-zero window; `conn_health_checks=True`.
+- TLS with `sslmode=verify-full` on every connection. URLs end with
+  `sslmode=verify-full&sslrootcert=system&channel_binding=require`; with `sslrootcert=system`,
+  libpq rejects any weaker mode. The image sets `SSL_CERT_FILE` to Debian's CA bundle (fact 15),
+  and the image smoke test fails without it.
+- Through the pooler: `disable_server_side_cursors=True`; `conn_max_age` (60 seconds) stays below
+  Neon's 5-minute scale-to-zero window; `conn_health_checks=True`; `connect_timeout` is 10
+  seconds. They are set in `settings.py`, not in the URL, and each one has a test.
 - Tenant context (Slice 1) is set with transaction-local settings (`SET LOCAL`), never with
   session-level `SET`, so it cannot leak to another tenant through a reused connection.
 - Roles (implemented in Slice 1, with RLS): an owner role runs migrations; the application
-  connects with a role created in SQL, without `BYPASSRLS`.
+  connects with a role created in SQL, without `BYPASSRLS`. The owner role has `BYPASSRLS`
+  itself (fact 16), so the application never connects with it.
 
 ### Railway configuration as code
 
@@ -185,6 +208,9 @@ Rollback means deploying a previous digest. This is only safe because of the nex
   docs do not cover per-branch build variables, and it needs `wrangler` as a dependency.
   Revisit when the SPA needs server-side code.
 - **Object storage for static files:** more moving parts and credentials for a few admin files.
+- **Private repository:** on GitHub Free, a personal private repository has no required reviewers
+  or environment secrets, cannot give read-only access to a collaborator, and its image would need
+  a private package that Railway pulls only on Pro.
 
 ## Consequences
 
@@ -206,7 +232,9 @@ Rollback means deploying a previous digest. This is only safe because of the nex
   exists (#16), nothing reports that production is down.
 - The image package is public for good (fact 14); going private means a new package.
 - Neon Free compute scales to zero after 5 minutes; the first query after that takes a few
-  hundred milliseconds. Free projects have no IP allow list.
+  hundred milliseconds. Free projects have no IP allow list. Each project gets 100 CU-hours a
+  month (fact 18): an uptime monitor that queries the database keeps the compute awake, so the
+  monitor in #16 must account for it.
 - Expand/contract migrations take two deploys for a destructive schema change.
 - One more isolated Node tool (`infra/railway/`) to keep updated with Dependabot.
 - Hobby keeps 7 days of logs.
@@ -229,7 +257,8 @@ Rollback means deploying a previous digest. This is only safe because of the nex
 - [ ] Railway sets `X-Real-IP` to the client address and overwrites a client-sent value
       (test on staging).
 - [ ] GitHub environment required reviewers on a public repository with one maintainer.
-- [ ] The base image has the CA bundle for `verify-full`; the bundled libpq version.
+- [x] The image trusts Debian's CA bundle for `verify-full`; the bundled libpq is 18.0.6
+      (fact 15, PR #25).
 - [ ] Pages applies preview variables at build time (test build).
 - [ ] DNSSEC status of `accrubook.com` before changing nameservers.
-- [ ] `neondb_owner` attributes (`rolbypassrls`) once the projects exist.
+- [x] `neondb_owner` attributes: `rolbypassrls` is true (fact 16, PR #25).
