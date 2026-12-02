@@ -69,6 +69,11 @@ is bind-mounted at `/app`. The frontend runs on the host with Node 26 (`frontend
   `{% static %}` need no extra setup.
 - Anonymous API requests are throttled per client IP. The IP comes from Railway's `X-Real-IP`
   only when `DJANGO_HTTPS_ONLY` is on; counters live in each worker's memory until Slice 1.
+- Database (Neon): the app uses the pooled endpoint (PgBouncer, transaction mode), so
+  `settings.py` disables server-side cursors and sets `connect_timeout`; `migrate` uses the direct
+  endpoint. TLS comes from the URL (`sslmode=verify-full&sslrootcert=system`). psycopg's bundled
+  OpenSSL finds the CA bundle only through `SSL_CERT_FILE`, set in the Dockerfile and checked by
+  `make smoke-image`.
 
 ## API conventions (ADR 0004)
 

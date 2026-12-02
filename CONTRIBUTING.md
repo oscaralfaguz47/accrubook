@@ -44,6 +44,29 @@ The reasons behind these rules are in [ADR 0006](docs/adr/0006-ci-and-quality-ga
 
 ## Commit messages
 
+## Running commands against Neon staging
+
+Some checks need the real staging database, for example running `migrate` from the production
+image before a deploy does it (ADR 0007). Connection strings are secrets:
+
+1. Keep them in a password manager. Locally, put each one in its own file outside the repository,
+   for example `~/.config/accrubook/neon-staging-pooled.env` and `neon-staging-direct.env`, with
+   one line: `DATABASE_URL=<url>`, without quotes. Create the files in an editor, never with `echo`
+   or `cat >`, and run `chmod 600` on them.
+2. End every URL with `?sslmode=verify-full&sslrootcert=system&channel_binding=require`.
+3. Pass the file with `--env-file`, so the URL never appears on a command line or in the shell
+   history:
+
+   ```sh
+   make image
+   docker run --rm --env-file ~/.config/accrubook/neon-staging-direct.env \
+     --env DJANGO_SECRET_KEY=local-only-not-a-secret \
+     accrubook-backend:local python manage.py migrate
+   ```
+
+Use the direct URL (host without `-pooler`) for `migrate` and the pooled one for everything else.
+Never run these commands against production: production changes only through the deploy pipeline.
+
 We follow [Conventional Commits](https://www.conventionalcommits.org/):
 
 ```
