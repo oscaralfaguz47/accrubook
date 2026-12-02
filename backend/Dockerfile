@@ -6,13 +6,17 @@ FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
 
 FROM python:3.13-slim
 
+# psycopg[binary] bundles its own libpq and OpenSSL, which look for trusted CAs in a
+# folder that does not exist in this image. SSL_CERT_FILE points them to Debian's CA
+# bundle, so sslrootcert=system with sslmode=verify-full works (ADR 0007).
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PROJECT_ENVIRONMENT=/opt/venv \
     PATH="/opt/venv/bin:$PATH" \
-    PORT=8000
+    PORT=8000 \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 
 COPY --from=uv /uv /uvx /bin/
 

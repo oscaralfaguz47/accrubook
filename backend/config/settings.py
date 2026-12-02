@@ -68,13 +68,21 @@ TEMPLATES = [
 
 # --- Database ---------------------------------------------------------------
 
-DATABASES = {
-    "default": dj_database_url.parse(
-        env_str("DATABASE_URL"),
-        conn_max_age=60,
-        conn_health_checks=True,
-    )
-}
+# The app connects through Neon's pooler, PgBouncer in transaction mode (ADR 0007):
+# - server-side cursors would break when the pooler switches the server connection;
+# - conn_max_age stays below Neon's 5-minute scale to zero, and health checks drop a
+#   connection that died while the database slept;
+# - connect_timeout is set here, not in the URL, so a request waits at most 10 seconds
+#   for a sleeping database to wake (a few hundred milliseconds, per Neon).
+# TLS options (sslmode, sslrootcert) come from the URL: local development has no TLS.
+_default_database = dj_database_url.parse(
+    env_str("DATABASE_URL"),
+    conn_max_age=60,
+    conn_health_checks=True,
+    disable_server_side_cursors=True,
+)
+_default_database.setdefault("OPTIONS", {})["connect_timeout"] = 10
+DATABASES = {"default": _default_database}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # --- Auth -------------------------------------------------------------------
