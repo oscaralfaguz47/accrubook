@@ -2,7 +2,8 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-25
-- **Amended:** 2026-11-25 (uv version policy, noreply commit email; see "Amendments")
+- **Amended:** 2026-11-25 (uv version policy, noreply commit email), 2026-12-02 (uv floor follows
+  Dependabot); see "Amendments"
 - **Related:** ADR 0005 (frontend stack, TypeScript 5 in the isolated tool)
 
 ## Context
@@ -105,3 +106,12 @@ public. Before that change, the full git history was checked for committed secre
   fails the build.
 - **2026-11-25, commit email.** New commits use the GitHub noreply address, and GitHub blocks
   pushes that would expose the personal email. Older commits are unchanged (see Consequences).
+- **2026-12-02, uv floor follows Dependabot.** Dependabot runs its own bundled uv, not ours, and
+  uv refuses to run outside `required-version`. Dependabot bundled 0.13.7 while the floor was
+  0.13.10, so every backend update job failed with `tool_version_not_supported` and the backend got
+  no dependency or security pull requests. The floor is now the uv that Dependabot bundles
+  (`uv/helpers/requirements.txt` in `dependabot/dependabot-core`), never higher. The Dockerfile
+  still pins the exact version and CI installs the highest version in the range, so the image and
+  CI are unchanged. Before the change, 0.13.7 was shown to write the same lockfile format (version
+  1, revision 5) as 0.13.10, and a lockfile it upgraded passed `uv lock --locked` with 0.13.10.
+  Consequence: moving to uv 0.14 waits until Dependabot ships 0.14.
