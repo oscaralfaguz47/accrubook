@@ -12,12 +12,24 @@
 4. Run `make check` before pushing.
 5. Open a pull request into `main`. It can only be merged when CI passes (see below).
 
+## Tools on your machine
+
+- Docker with Compose, Node 26 (`frontend/.nvmrc`) and uv in the `required-version` range.
+- Railway CLI **5.75.0**, the version pinned for CI (ADR 0007). Install the standalone binary from
+  its [GitHub release](https://github.com/railwayapp/cli/releases/tag/v5.75.0) and compare the
+  archive's SHA-256 with the digest GitHub lists for it:
+  `gh release view v5.75.0 -R railwayapp/cli --json assets`. Don't use the npm package
+  `@railway/cli`: its install script downloads the binary without checking it. Then run
+  `railway autoupdate disable`: otherwise the CLI replaces itself with the latest release, also
+  without checking it. CI needs no setting, because the CLI never updates itself there.
+- GitHub CLI (`gh`) 2.105.0 or later, for pull requests and `gh attestation verify`.
+
 ## Quality gates
 
 | Where                | What runs                                                | When                     |
 | -------------------- | -------------------------------------------------------- | ------------------------ |
 | Your machine         | pre-commit hooks on staged files (hygiene, Ruff, Prettier, oxlint) | `git commit`   |
-| CI, `make check` job | Backend lint + tests, frontend check + tests             | Every pull request and push to `main` |
+| CI, `make check` job | Backend lint + tests, frontend check + tests, infra type check | Every pull request and push to `main` |
 | CI, `pre-commit` job | Every hook on all files (`make precommit`)               | Every pull request and push to `main` |
 | CI, `production image` job | Build the production image and smoke-test it (`make image`, `make smoke-image`) | Every pull request |
 | CI, `publish image` job | The same build and smoke test, then push to GHCR, record the digest and attest provenance | Every push to `main` |
@@ -44,6 +56,19 @@ The reasons behind these rules are in [ADR 0006](docs/adr/0006-ci-and-quality-ga
 
 ## Commit messages
 
+We follow [Conventional Commits](https://www.conventionalcommits.org/):
+
+```
+<type>(<optional scope>): <imperative summary>
+
+feat(ledger): add journal entry balancing validation
+fix(auth): reject expired refresh tokens
+chore: bump Django to 5.2.x
+docs: document local setup
+test(timesheets): cover rejection workflow
+refactor(payments): extract pricing service
+```
+
 ## Running commands against Neon staging
 
 Some checks need the real staging database, for example running `migrate` from the production
@@ -67,18 +92,8 @@ image before a deploy does it (ADR 0007). Connection strings are secrets:
 Use the direct URL (host without `-pooler`) for `migrate` and the pooled one for everything else.
 Never run these commands against production: production changes only through the deploy pipeline.
 
-We follow [Conventional Commits](https://www.conventionalcommits.org/):
-
-```
-<type>(<optional scope>): <imperative summary>
-
-feat(ledger): add journal entry balancing validation
-fix(auth): reject expired refresh tokens
-chore: bump Django to 5.2.x
-docs: document local setup
-test(timesheets): cover rejection workflow
-refactor(payments): extract pricing service
-```
+Check the files without printing them: `grep -c -- -pooler <file>` prints `0` for the direct URL
+and `1` for the pooled one.
 
 ## Definition of done
 

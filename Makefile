@@ -4,9 +4,10 @@ COMPOSE := docker compose
 BACKEND := $(COMPOSE) exec backend
 FRONTEND := npm --prefix frontend
 OPENAPI_TOOL := npm --prefix frontend/tools/openapi-typescript
+INFRA_RAILWAY := npm --prefix infra/railway
 PRE_COMMIT := uv run --project backend --frozen pre-commit
 
-.PHONY: help setup hooks precommit up down restart logs ps migrate makemigrations schema api-types superuser shell test lint format check image smoke-image frontend-install frontend-dev frontend-check frontend-test
+.PHONY: help setup hooks precommit up down restart logs ps migrate makemigrations schema api-types superuser shell test lint format check image smoke-image frontend-install frontend-dev frontend-check frontend-test infra-install infra-check
 
 
 help: ## Show available commands
@@ -14,10 +15,11 @@ help: ## Show available commands
 
 # --- Environment ------------------------------------------------------------
 
-setup: ## First-time setup: create .env (if missing), build images, install frontend deps
+setup: ## First-time setup: create .env (if missing), build images, install frontend and infra deps
 	@test -f .env || (cp .env.example .env && echo "Created .env from .env.example")
 	$(COMPOSE) build
 	$(MAKE) frontend-install
+	$(MAKE) infra-install
 
 hooks: ## Install the git pre-commit hook (once per clone, needs uv on the host)
 	$(PRE_COMMIT) install
@@ -76,7 +78,7 @@ format: ## Auto-fix lint issues and format code (backend + frontend)
 precommit: ## Run every pre-commit hook on all files (not just staged ones)
 	$(PRE_COMMIT) run --all-files
 
-check: lint test frontend-check frontend-test ## Run everything CI runs (backend + frontend)
+check: lint test frontend-check frontend-test infra-check ## Run everything CI runs (backend, frontend, infra)
 
 # --- Production image -------------------------------------------------------
 
@@ -110,3 +112,11 @@ frontend-check: ## Check API types are up to date, then lint, format and type ch
 
 frontend-test: ## Run the frontend test suite (Vitest)
 	$(FRONTEND) test
+
+# --- Infrastructure ---------------------------------------------------------
+
+infra-install: ## Install the Railway IaC tool exactly as in its package-lock.json
+	$(INFRA_RAILWAY) ci --ignore-scripts
+
+infra-check: ## Type-check the Railway infrastructure code (infra/railway/railway.ts)
+	$(INFRA_RAILWAY) run typecheck

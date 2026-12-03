@@ -70,6 +70,25 @@ updates:
       prefix: chore
       include: scope
 
+  # Railway infrastructure as code (ADR 0007). The Railway CLI is not listed here:
+  # it is a pinned release, upgraded by hand.
+  - package-ecosystem: npm
+    directory: /infra/railway
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      railway-iac-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # @types/node follows the Node major in frontend/.nvmrc, not the latest release.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: chore
+      include: scope
+
   # Base images in backend/Dockerfile (python, uv).
   - package-ecosystem: docker
     directory: /backend

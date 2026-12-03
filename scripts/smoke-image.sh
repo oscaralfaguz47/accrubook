@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Smoke test of the production backend image (ADR 0007: build once, promote the same image).
 #
-# Runs the image the way Railway does (gunicorn, production settings, HTTPS behind a
-# proxy) against a throwaway PostgreSQL, and fails unless /api/health/ reports "ok".
+# Runs the image the way Railway does (pre-deploy migrations, then gunicorn with
+# production settings, HTTPS behind a proxy) against a throwaway PostgreSQL, and fails
+# unless the pre-deploy behaves and /api/health/ reports "ok".
 # Usage: scripts/smoke-image.sh <image> <revision>   (or `make smoke-image`)
 set -euo pipefail
 
@@ -45,13 +46,60 @@ docker network create "$name" >/dev/null
 docker run --detach --name "$name-db" --network "$name" \
   --env POSTGRES_PASSWORD=smoke-test-only \
   postgres:17-alpine >/dev/null
+db_url="postgres://postgres:smoke-test-only@$name-db:5432/postgres"
+
+# The postgres image restarts once after initdb; wait until it accepts TCP connections.
+for attempt in $(seq 1 15); do
+  if docker exec "$name-db" pg_isready --host localhost --username postgres >/dev/null; then
+    break
+  fi
+  echo "Attempt $attempt/15: PostgreSQL not ready yet, retrying in 2 seconds."
+  sleep 2
+done
+
+# Pre-deploy (ADR 0007). Without DATABASE_DIRECT_URL it must refuse to run instead of
+# migrating through DATABASE_URL, which is the pooled endpoint on Railway.
+if output="$(docker run --rm --network "$name" \
+  --env DJANGO_SECRET_KEY=smoke-test-only-not-a-real-secret \
+  --env DATABASE_URL="$db_url" \
+  "$image" /app/bin/predeploy 2>&1)"; then
+  echo "Pre-deploy ran without DATABASE_DIRECT_URL:" >&2
+  echo "$output" >&2
+  exit 1
+fi
+if [[ "$output" != *"DATABASE_DIRECT_URL is required"* ]]; then
+  echo "Pre-deploy failed for an unexpected reason:" >&2
+  echo "$output" >&2
+  exit 1
+fi
+
+# With it, migrations run over the direct URL. DATABASE_URL points to a host that cannot
+# exist (.invalid), so a script that used it would fail here.
+docker run --rm --network "$name" \
+  --env DJANGO_SECRET_KEY=smoke-test-only-not-a-real-secret \
+  --env DATABASE_URL=postgres://unused@pooled-url-must-not-be-used.invalid/none \
+  --env DATABASE_DIRECT_URL="$db_url" \
+  "$image" /app/bin/predeploy
+
+# A second run applies nothing: the deploy can be retried safely.
+output="$(docker run --rm --network "$name" \
+  --env DJANGO_SECRET_KEY=smoke-test-only-not-a-real-secret \
+  --env DATABASE_URL=postgres://unused@pooled-url-must-not-be-used.invalid/none \
+  --env DATABASE_DIRECT_URL="$db_url" \
+  "$image" /app/bin/predeploy)"
+if [[ "$output" != *"No migrations to apply."* ]]; then
+  echo "Second pre-deploy run was not a no-op:" >&2
+  echo "$output" >&2
+  exit 1
+fi
+echo "Pre-deploy checks passed."
 
 # Only the required variables are set, so every other setting keeps its production
 # default (HTTPS only, JSON logs, API docs off). These values are throwaway.
 docker run --detach --name "$name-api" --network "$name" \
   --publish "127.0.0.1:$port:8000" \
   --env DJANGO_SECRET_KEY=smoke-test-only-not-a-real-secret \
-  --env DATABASE_URL="postgres://postgres:smoke-test-only@$name-db:5432/postgres" \
+  --env DATABASE_URL="$db_url" \
   --env GUNICORN_WORKERS=2 \
   "$image" >/dev/null
 

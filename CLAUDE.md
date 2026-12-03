@@ -8,6 +8,8 @@ payment runs, accounts payable and the ledger. Monorepo with a Django REST API a
 - `backend/`: Django project (`config/`) and apps (`core/`, `currencies/`). `openapi.yaml` is generated.
 - `frontend/`: React + TypeScript + Vite app. `frontend/tools/openapi-typescript/` is an isolated
   tool pinned to TypeScript 5 (see ADR 0005).
+- `infra/railway/`: Railway infrastructure as code (`railway.ts`), an isolated Node tool with its
+  own lockfile and `tsconfig.json` (ADR 0007).
 - `docs/adr/`: Architecture Decision Records.
 - `.github/`: CI workflow (`workflows/ci.yml`) and `dependabot.yml`.
 - `scripts/`: shell scripts called by the Makefile (`smoke-image.sh`).
@@ -19,7 +21,8 @@ The Makefile is the single source of commands. Run `make` from the repository ro
 lists every target.
 
 - `make setup`, `make up`, `make down`, `make restart`, `make logs`
-- `make check`: everything CI runs (backend lint + tests, frontend check + tests)
+- `make check`: everything CI runs (backend lint + tests, frontend check + tests, infra type check)
+- `make infra-install`, `make infra-check`: install `infra/railway/` from its lockfile, type-check it
 - `make image`: build the production image; `make smoke-image`: run it against a throwaway
   PostgreSQL and check `/api/health/` and its revision label
 - `make format`: auto-fix lint and formatting (backend + frontend)
@@ -37,6 +40,9 @@ is bind-mounted at `/app`. The frontend runs on the host with Node 26 (`frontend
 - Frontend: Node 26, npm (`package-lock.json` committed), Vite 8, React 19, TypeScript 7
   (`strict`, `noUncheckedIndexedAccess`), TanStack Query 5, openapi-fetch, oxlint,
   Prettier 3.10.1 (exact), Vitest, Testing Library, MSW 3.
+- Infra: Railway IaC SDK (`railway`, exact version), checked with TypeScript 7 and Node 26 types;
+  Railway CLI 5.75.0 from its GitHub release, never the npm package (its install script downloads
+  the binary unchecked).
 - Production (planned): Railway (API), Neon (PostgreSQL), Cloudflare Pages (SPA).
 
 ## Backend conventions
