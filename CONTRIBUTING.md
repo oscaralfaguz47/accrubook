@@ -95,6 +95,46 @@ Never run these commands against production: production changes only through the
 Check the files without printing them: `grep -c -- -pooler <file>` prints `0` for the direct URL
 and `1` for the pooled one.
 
+## Setting Railway secrets
+
+Secrets live in Railway, per environment. `infra/railway/railway.ts` only declares them with
+`preserve()`, and they never enter the repository (ADR 0007). Link the folder once with
+`railway link --project accrubook --environment staging` (stored in `~/.railway/`, not in the
+repository). Then pipe each value into the CLI, so it never appears on a command line, on screen
+or in the shell history:
+
+```sh
+python3 -c 'import secrets; print(secrets.token_urlsafe(50), end="")' \
+  | railway variable set DJANGO_SECRET_KEY --stdin --skip-deploys \
+    --service api --environment staging >/dev/null
+cut -d= -f2- ~/.config/accrubook/neon-staging-pooled.env | tr -d '\n' \
+  | railway variable set DATABASE_URL --stdin --skip-deploys \
+    --service api --environment staging >/dev/null
+cut -d= -f2- ~/.config/accrubook/neon-staging-direct.env | tr -d '\n' \
+  | railway variable set DATABASE_DIRECT_URL --stdin --skip-deploys \
+    --service api --environment staging >/dev/null
+```
+
+- The **pooled** file goes to `DATABASE_URL` (the app) and the **direct** one to
+  `DATABASE_DIRECT_URL` (`bin/predeploy`). Both files use the key `DATABASE_URL`, so the file name
+  decides.
+- `DJANGO_SECRET_KEY` is kept nowhere else. To rotate it, run its command again; existing sessions
+  end.
+- `--skip-deploys` changes the value without a deploy. Deploy afterwards, on purpose:
+  `railway deployment redeploy --service api --environment staging`.
+- Check the names without the values (`--json` and `--kv` print raw values):
+
+  ```sh
+  railway variable list --service api --environment staging --json \
+    | python3 -c 'import json, sys; print(*json.load(sys.stdin), sep="\n")'
+  ```
+
+- Then `railway config plan --file infra/railway/railway.ts --environment staging
+  --detailed-exit-code` (with `ACCRUBOOK_IMAGE` set) must exit `0`. A variable set in Railway but
+  not declared with `preserve()` would be planned for deletion.
+
+For production, use `--environment production` and the `neon-prod-*` files.
+
 ## Definition of done
 
 A change is done when:
