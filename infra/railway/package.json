@@ -7,10 +7,8 @@
     "typecheck": "tsc -p ."
   },
   "devDependencies": {
-    "railway": "3.17.0"
-  },
-  "dependencies": {
     "@types/node": "26.6.11",
+    "railway": "3.17.0",
     "typescript": "7.0.2"
   }
 }
