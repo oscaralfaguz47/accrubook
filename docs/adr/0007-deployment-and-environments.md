@@ -4,7 +4,7 @@
 - **Date:** 2026-11-26
 - **Amended:** 2026-11-27 (step 5h: image registry, region check, uptime); 2026-12-02 (step 5i:
   Neon connections, TLS, owner role); 2026-12-03 (step 5j: Railway configuration, pre-deploy,
-  health check, access log)
+  health check, access log; then the first apply to staging, with its evidence)
 - **Related:** ADR 0002 (hosting), ADR 0003 (sync Django), ADR 0005 (frontend, isolated tools),
   ADR 0006 (CI and quality gates)
 - **Spike:** Railway project `accrubook-spike`, deleted after the spike
@@ -95,6 +95,41 @@ Step 5j added ten more, from Railway's documentation and the source of its SDK (
 28. **A plan shows no details for a new resource, even with `--verbose`.** `--json` prints the
     configuration Railway would build (`desiredGraph`), with variable values redacted.
 
+The first apply to staging, on 2026-12-03 with CLI 5.75.0 and image
+`sha256:1a66fd55fba2bfe85805cc1822d1846e674714f6766e1f064f91cfc41dff1b21`, added nine more, each
+from a deployment record, Railway's logs or a request:
+
+29. **Railway resolves `${{RAILWAY_PUBLIC_DOMAIN}}` within the same service** (refines fact 25).
+    The variable exists only once `railway domain` has created the domain; requests with that
+    `Host` reached Django instead of failing `ALLOWED_HOSTS`.
+30. **The health check sends neither `X-Forwarded-Proto` nor `X-Real-IP`.** Its access-log line
+    has the user agent `RailwayHealthCheck/1.0` and `"-"` for both headers (answers fact 23).
+31. **Railway's edge redirects plain HTTP to HTTPS** with a 301 before the app sees the request,
+    even on `/api/health/`, which Django exempts from its own redirect.
+32. **Railway overwrites a client-sent `X-Real-IP` and `X-Forwarded-Proto`.** A request with
+    `X-Real-IP: 203.0.113.7` and `X-Forwarded-Proto: http` reached gunicorn with the client's
+    real address and `https`. The same request sent straight to the image, with no proxy, logged
+    `203.0.113.7` and `http` (negative control). `X-Forwarded-For` was not checked; the app does
+    not read it.
+33. **The pre-deploy runs in its own container.** Within one deployment, DNS logs show one
+    instance resolving Neon's direct host before gunicorn starts, and the app's instance resolving
+    the `-pooler` host. A failed pre-deploy names the script and line in the deploy logs
+    (`/app/bin/predeploy: 12: … DATABASE_DIRECT_URL is required …`), and the deployment ends
+    `FAILED`.
+34. **The deployment record names the digest it ran.** `meta.image` holds the reference and
+    `meta.imageDigest` the resolved digest. Other fields are undocumented and can mislead:
+    `runtimePick.failureStage` said `build` for a deploy that failed in its pre-deploy.
+35. **`preserve()` keeps variables set outside the file** (fact 11, with CLI 5.75.0). After the
+    secrets were set with `railway variable set`, `plan --detailed-exit-code` printed "already up
+    to date" and exited 0. `--skip-deploys` set them without a deploy, and `railway domain` did
+    not start one either.
+36. **Health check results are in the build logs; container output is in the deploy logs.**
+    `railway logs --build` and `--deployment` read one or the other. Without a deployment ID they
+    show the latest successful deployment; `--latest` includes failed ones.
+37. **`railway autoupdate status` does not describe the binary.** With auto-update disabled, it
+    reported "Installed version: v5.77.1 (active on next command)" while the binary on disk was
+    byte-identical to the 5.75.0 release asset. The binary's SHA-256 is the check.
+
 ## Decision
 
 ### Two environments: staging and production
@@ -123,6 +158,9 @@ Step 5j added ten more, from Railway's documentation and the source of its SDK (
   replaces the manual check later (#17).
 - Sleep is explicit per environment (fact 9): `sleepApplication` is `false` in production and
   `true` in staging. Production needs the Hobby plan, because Free forces every service to sleep.
+- Until DNS moves to Cloudflare, staging answers on its generated domain,
+  `https://api-staging-35e97a35.up.railway.app`. Its region, `us-east4-eqdc4a`, was checked in
+  the deployment record when the service was created (2026-12-03).
 
 ### Build once, promote the same image
 
@@ -213,11 +251,17 @@ Rollback means deploying a previous digest. This is only safe because of the nex
   up on the next deploy.
 - The first `apply` creates the service before its secrets exist, so its first deploy fails in the
   pre-deploy ("DATABASE_DIRECT_URL is required"). It deploys once the secrets are set in Railway.
+  On staging, that failure was the negative control (fact 33).
+- Secrets are set per environment with `railway variable set <NAME> --stdin --skip-deploys`, the
+  value piped from a local file or generated in the pipe, so it never appears on a command line,
+  on screen or in the shell history. `DJANGO_SECRET_KEY` comes from `secrets.token_urlsafe(50)`
+  and is kept nowhere else: if it is lost, a new one replaces it.
 - Health check: `/api/health/` (readiness, checks the database), 120-second timeout.
   `DJANGO_ALLOWED_HOSTS` is `${{RAILWAY_PUBLIC_DOMAIN}},healthcheck.railway.app`. The health path
-  is exempt from the HTTPS redirect (`SECURE_REDIRECT_EXEMPT`), because a 301 would fail every
-  deploy if the check arrives without `X-Forwarded-Proto` (fact 23); it sets no cookies and
-  returns no private data.
+  is exempt from the HTTPS redirect (`SECURE_REDIRECT_EXEMPT`): the check arrives without
+  `X-Forwarded-Proto` (fact 30), so a 301 would fail every deploy. It sets no cookies and returns
+  no private data. Public clients still get HTTPS, because Railway's edge redirects plain HTTP
+  (fact 31).
 
 ### Application server
 
@@ -236,7 +280,8 @@ Rollback means deploying a previous digest. This is only safe because of the nex
 
 - `python manage.py check --deploy` must pass with production-like settings.
 - HTTPS is enforced (HSTS, secure cookies). Railway terminates TLS, so Django trusts the
-  forwarded protocol header only from Railway's proxy.
+  forwarded protocol header only from Railway's proxy, which overwrites a client-sent value
+  (fact 32).
 - gunicorn's access log adds the `X-Real-IP` and `X-Forwarded-Proto` request headers, so the logs
   show what reached the app, for example a client-sent value the proxy failed to overwrite.
 
@@ -305,18 +350,20 @@ Rollback means deploying a previous digest. This is only safe because of the nex
 - [x] CI pushes the tested image to GHCR, tagged with the commit SHA, and records its digest;
       the registry serves that digest to anonymous clients (PR #23).
 - [ ] CI sets the image per environment, by digest.
-- [ ] Railway accepts an image reference by digest (`image@sha256:…`).
+- [x] Railway accepts an image reference by digest (`image@sha256:…`); the deployment record
+      shows the resolved digest (fact 34).
 - [ ] How CI reads a service's region from the deployment record (#17; manual for go-live).
-- [ ] How the pre-deploy command receives the direct database URL.
+- [x] How the pre-deploy command receives the direct database URL: `DATABASE_DIRECT_URL`, set in
+      Railway and swapped in by `bin/predeploy`; DNS logs show the direct host (fact 33).
 - [x] Which forwarded-protocol header Railway sets: `X-Forwarded-Proto: https` (Railway docs,
       "Specs and limits").
-- [ ] Railway sets `X-Real-IP` to the client address and overwrites a client-sent value
-      (test on staging).
+- [x] Railway sets `X-Real-IP` to the client address and overwrites a client-sent value
+      (staging, with a local negative control; fact 32).
 - [ ] GitHub environment required reviewers on a public repository with one maintainer.
 - [x] The image trusts Debian's CA bundle for `verify-full`; the bundled libpq is 18.0.6
       (fact 15, PR #25).
 - [ ] Pages applies preview variables at build time (test build).
 - [ ] DNSSEC status of `accrubook.com` before changing nameservers.
 - [x] `neondb_owner` attributes: `rolbypassrls` is true (fact 16, PR #25).
-- [ ] Railway resolves `${{RAILWAY_PUBLIC_DOMAIN}}` in the same service's variables.
-- [ ] Whether Railway's health check sends `X-Forwarded-Proto` (access log on staging).
+- [x] Railway resolves `${{RAILWAY_PUBLIC_DOMAIN}}` in the same service's variables (fact 29).
+- [x] Whether Railway's health check sends `X-Forwarded-Proto`: it does not (fact 30).
