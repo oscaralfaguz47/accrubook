@@ -54,5 +54,5 @@ def test_access_log_takes_bytes_from_content_length(monkeypatch):
 def test_access_log_records_the_proxy_headers(monkeypatch):
     access_format = load_config(monkeypatch, GUNICORN_WORKERS="2")["access_log_format"]
 
-    assert '"%({x-real-ip}i)s"' in access_format
-    assert '"%({x-forwarded-proto}i)s"' in access_format
+    # One space-separated, quoted field each, after gunicorn's default fields.
+    assert access_format.endswith('"%(a)s" "%({x-real-ip}i)s" "%({x-forwarded-proto}i)s"')
