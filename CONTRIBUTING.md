@@ -90,8 +90,6 @@ image before a deploy does it (ADR 0007). Connection strings are secrets:
 Use the direct URL (host without `-pooler`) for `migrate` and the pooled one for everything else.
 Never run these commands against production: production changes only through the deploy pipeline.
 
-It's today's lesson:
-
 Check the files without printing them: `grep -c -- -pooler <file>` prints `0` for the direct URL
 and `1` for the pooled one.
 
