@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-25
 - **Amended:** 2026-11-25 (uv version policy, noreply commit email), 2026-12-02 (uv floor follows
-  Dependabot); see "Amendments"
+  Dependabot), 2026-12-03 (infra/railway); see "Amendments"
 - **Related:** ADR 0005 (frontend stack, TypeScript 5 in the isolated tool)
 
 ## Context
@@ -47,10 +47,11 @@ files, which closes the `--no-verify` gap.
 ### Everything pinned, updated by Dependabot
 
 GitHub Actions and pre-commit hook repositories are pinned to full commit SHAs with a
-`# vX.Y.Z` comment. Dependabot proposes updates weekly for seven ecosystems (Actions, uv, two
-npm projects, Dockerfile, Docker Compose, pre-commit) with a 7-day cooldown, so a compromised
-release has time to be detected before it reaches us. Deliberate upgrades are excluded: Python
-minor and major, PostgreSQL major, `@types/node` major and TypeScript major in the isolated tool.
+`# vX.Y.Z` comment. Dependabot proposes updates weekly for every dependency manifest (Actions,
+uv, three npm projects, Dockerfile, Docker Compose, pre-commit) with a 7-day cooldown, so a
+compromised release has time to be detected before it reaches us. Deliberate upgrades are
+excluded: Python minor and major, PostgreSQL major, `@types/node` major (in `frontend/` and
+`infra/railway/`) and TypeScript major in the isolated tool.
 
 ### `main` is protected by a ruleset
 
@@ -115,3 +116,8 @@ public. Before that change, the full git history was checked for committed secre
   CI are unchanged. Before the change, 0.13.7 was shown to write the same lockfile format (version
   1, revision 5) as 0.13.10, and a lockfile it upgraded passed `uv lock --locked` with 0.13.10.
   Consequence: moving to uv 0.14 waits until Dependabot ships 0.14.
+- **2026-12-03, infra/railway.** A third isolated npm project, `infra/railway/` (ADR 0007), has its
+  own Dependabot entry. `make setup` installs it with `npm ci`, and `make check` type-checks
+  `railway.ts`. CI therefore fails when its lockfile is out of sync with `package.json` or the file
+  has a type error, before any plan or deploy reads it. The first commit of that folder had a
+  mismatched lockfile, and CI did not notice because nothing installed it.
