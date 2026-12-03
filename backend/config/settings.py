@@ -129,6 +129,10 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https") if https_only else
 # core.throttling; never trusted without the proxy.
 CLIENT_IP_HEADER = "HTTP_X_REAL_IP" if https_only else None
 SECURE_SSL_REDIRECT = https_only
+# Railway's health check calls the container from healthcheck.railway.app, and its docs
+# do not say it sends X-Forwarded-Proto: a redirect (301) would fail every deploy. The
+# probe sets no cookies and returns no private data, so plain HTTP is harmless here.
+SECURE_REDIRECT_EXEMPT = [r"^api/health/$"]
 SESSION_COOKIE_SECURE = https_only
 CSRF_COOKIE_SECURE = https_only
 # HSTS: browsers refuse plain HTTP to this host (and its subdomains) for a year.
