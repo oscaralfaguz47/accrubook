@@ -1,0 +1,15 @@
+#!/bin/sh
+# Railway's pre-deploy command (ADR 0007): applies migrations before the new version
+# takes traffic. The app connects through Neon's pooler (DATABASE_URL), but migrations
+# need the direct endpoint, so only this process swaps in DATABASE_DIRECT_URL.
+# Settings keep reading a single variable, DATABASE_URL.
+set -eu
+
+# Railway's docs do not state the working directory, so start from the project root.
+cd "$(dirname "$0")/.."
+
+# Never fall back to the pooled URL: stop when the direct one is missing.
+: "${DATABASE_DIRECT_URL:?DATABASE_DIRECT_URL is required to run migrations}"
+export DATABASE_URL="$DATABASE_DIRECT_URL"
+
+exec python manage.py migrate --noinput
