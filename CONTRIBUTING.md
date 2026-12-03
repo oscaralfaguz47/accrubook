@@ -19,7 +19,9 @@
   its [GitHub release](https://github.com/railwayapp/cli/releases/tag/v5.75.0) and compare the
   archive's SHA-256 with the digest GitHub lists for it:
   `gh release view v5.75.0 -R railwayapp/cli --json assets`. Don't use the npm package
-  `@railway/cli`: its install script downloads the binary without checking it.
+  `@railway/cli`: its install script downloads the binary without checking it. Then run
+  `railway autoupdate disable`: otherwise the CLI replaces itself with the latest release, also
+  without checking it. CI needs no setting, because the CLI never updates itself there.
 - GitHub CLI (`gh`) 2.105.0 or later, for pull requests and `gh attestation verify`.
 
 ## Quality gates

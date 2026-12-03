@@ -68,7 +68,7 @@ Step 5i (Neon) added four more, checked from the production image against Neon s
 18. **Neon Free limits.** Scale to zero after 5 minutes cannot be disabled; each project gets 100
     CU-hours a month; a suspended compute wakes in "a few hundred milliseconds".
 
-Step 5j added seven more, from Railway's documentation and the source of its SDK (3.17.0) and CLI
+Step 5j added ten more, from Railway's documentation and the source of its SDK (3.17.0) and CLI
 (5.75.0), checked on 2026-12-03:
 
 19. **Railway's US East (Virginia) region is `us-east4-eqdc4a`.** `iad` exists only as a bucket
@@ -86,6 +86,14 @@ Step 5j added seven more, from Railway's documentation and the source of its SDK
 24. **The first request to a sleeping service may get a 502.**
 25. **Variables can reference others with `${{ NAME }}`**, and `RAILWAY_PUBLIC_DOMAIN` holds the
     service's generated domain. The docs show such references only across services.
+26. **The CLI updates itself.** It downloads the latest release in the background and swaps it in
+    on a later command, checking only that the binary matches the platform, not a checksum. It
+    does not do this in CI, with `RAILWAY_NO_AUTO_UPDATE=1`, or after `railway autoupdate disable`.
+27. **`railway config` does not manage domains in 5.75.0.** The SDK turns `domains` into custom
+    domains, and the CLI leaves all domains out of the plan. A generated `*.up.railway.app`
+    domain is created with `railway domain`.
+28. **A plan shows no details for a new resource, even with `--verbose`.** `--json` prints the
+    configuration Railway would build (`desiredGraph`), with variable values redacted.
 
 ## Decision
 
@@ -199,6 +207,12 @@ Rollback means deploying a previous digest. This is only safe because of the nex
 - The CLI is installed from its GitHub release and checked against GitHub's SHA-256 digest, never
   from npm (fact 21).
 - The service is created with `replicas: { "us-east4-eqdc4a": 1 }` (fact 19).
+- `PORT` is fixed at 8000, the Dockerfile's default, so the domain and the health check target a
+  known port. Each environment's domain is created once, outside IaC (fact 27):
+  `railway domain --service api --environment <env> --port 8000`. `DJANGO_ALLOWED_HOSTS` picks it
+  up on the next deploy.
+- The first `apply` creates the service before its secrets exist, so its first deploy fails in the
+  pre-deploy ("DATABASE_DIRECT_URL is required"). It deploys once the secrets are set in Railway.
 - Health check: `/api/health/` (readiness, checks the database), 120-second timeout.
   `DJANGO_ALLOWED_HOSTS` is `${{RAILWAY_PUBLIC_DOMAIN}},healthcheck.railway.app`. The health path
   is exempt from the HTTPS redirect (`SECURE_REDIRECT_EXEMPT`), because a 301 would fail every
