@@ -1,0 +1,17 @@
+{
+  // Type-checks railway.ts (`npm run typecheck`). Nothing is emitted: the Railway CLI
+  // and Node run the file directly by stripping its types, so only syntax that can be
+  // stripped is allowed (erasableSyntaxOnly).
+  "compilerOptions": {
+    "target": "es2024",
+    "module": "nodenext",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noEmit": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["railway.ts"]
+}
