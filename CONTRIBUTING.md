@@ -44,6 +44,19 @@ The reasons behind these rules are in [ADR 0006](docs/adr/0006-ci-and-quality-ga
 
 ## Commit messages
 
+We follow [Conventional Commits](https://www.conventionalcommits.org/):
+
+```
+<type>(<optional scope>): <imperative summary>
+
+feat(ledger): add journal entry balancing validation
+fix(auth): reject expired refresh tokens
+chore: bump Django to 5.2.x
+docs: document local setup
+test(timesheets): cover rejection workflow
+refactor(payments): extract pricing service
+```
+
 ## Running commands against Neon staging
 
 Some checks need the real staging database, for example running `migrate` from the production
@@ -67,18 +80,10 @@ image before a deploy does it (ADR 0007). Connection strings are secrets:
 Use the direct URL (host without `-pooler`) for `migrate` and the pooled one for everything else.
 Never run these commands against production: production changes only through the deploy pipeline.
 
-We follow [Conventional Commits](https://www.conventionalcommits.org/):
+It's today's lesson:
 
-```
-<type>(<optional scope>): <imperative summary>
-
-feat(ledger): add journal entry balancing validation
-fix(auth): reject expired refresh tokens
-chore: bump Django to 5.2.x
-docs: document local setup
-test(timesheets): cover rejection workflow
-refactor(payments): extract pricing service
-```
+Check the files without printing them: `grep -c -- -pooler <file>` prints `0` for the direct URL
+and `1` for the pooled one.
 
 ## Definition of done
 
