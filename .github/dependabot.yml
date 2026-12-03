@@ -81,7 +81,7 @@ updates:
     groups:
       railway-iac-minor-and-patch:
         update-types: [minor, patch]
-      ignore:
+    ignore:
       # @types/node follows the Node major in frontend/.nvmrc, not the latest release.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
