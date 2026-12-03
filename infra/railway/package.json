@@ -1,0 +1,9 @@
+{
+  "name": "accrubook-infra-railway",
+  "private": true,
+  "description": "Railway infrastructure as code (ADR 0007): railway.ts, applied with the Railway CLI. Isolated tool with its own lockfile. The CLI itself is not an npm dependency: it is installed from a pinned release with a checked SHA-256.",
+  "type": "module",
+  "devDependencies": {
+    "railway": "3.17.0"
+  }
+}
