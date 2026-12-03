@@ -41,7 +41,7 @@ jobs:
             frontend/tools/openapi-typescript/package-lock.json
             infra/railway/package-lock.json
 
-      - name: Set up the project (.env, images, frontend deps)
+      - name: Set up the project (.env, images, frontend and infra deps)
         run: make setup
 
       - name: Start the services

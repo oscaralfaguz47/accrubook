@@ -12,12 +12,22 @@
 4. Run `make check` before pushing.
 5. Open a pull request into `main`. It can only be merged when CI passes (see below).
 
+## Tools on your machine
+
+- Docker with Compose, Node 26 (`frontend/.nvmrc`) and uv in the `required-version` range.
+- Railway CLI **5.75.0**, the version pinned for CI (ADR 0007). Install the standalone binary from
+  its [GitHub release](https://github.com/railwayapp/cli/releases/tag/v5.75.0) and compare the
+  archive's SHA-256 with the digest GitHub lists for it:
+  `gh release view v5.75.0 -R railwayapp/cli --json assets`. Don't use the npm package
+  `@railway/cli`: its install script downloads the binary without checking it.
+- GitHub CLI (`gh`) 2.105.0 or later, for pull requests and `gh attestation verify`.
+
 ## Quality gates
 
 | Where                | What runs                                                | When                     |
 | -------------------- | -------------------------------------------------------- | ------------------------ |
 | Your machine         | pre-commit hooks on staged files (hygiene, Ruff, Prettier, oxlint) | `git commit`   |
-| CI, `make check` job | Backend lint + tests, frontend check + tests             | Every pull request and push to `main` |
+| CI, `make check` job | Backend lint + tests, frontend check + tests, infra type check | Every pull request and push to `main` |
 | CI, `pre-commit` job | Every hook on all files (`make precommit`)               | Every pull request and push to `main` |
 | CI, `production image` job | Build the production image and smoke-test it (`make image`, `make smoke-image`) | Every pull request |
 | CI, `publish image` job | The same build and smoke test, then push to GHCR, record the digest and attest provenance | Every push to `main` |
