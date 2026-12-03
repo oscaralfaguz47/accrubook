@@ -49,6 +49,9 @@ export default defineRailway((ctx) => {
       sleepApplication: !isProduction,
     },
     env: {
+      // gunicorn's port (the Dockerfile default), fixed so the generated domain and the
+      // health check target a known port instead of whatever Railway would inject.
+      PORT: "8000",
       // Fixed per environment, never derived from the CPU count (ADR 0007, fact 12).
       GUNICORN_WORKERS: "2",
       DJANGO_DEBUG: "false",
