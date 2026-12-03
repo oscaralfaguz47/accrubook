@@ -3,7 +3,8 @@
 - **Status:** Proposed
 - **Date:** 2026-11-26
 - **Amended:** 2026-11-27 (step 5h: image registry, region check, uptime); 2026-12-02 (step 5i:
-  Neon connections, TLS, owner role)
+  Neon connections, TLS, owner role); 2026-12-03 (step 5j: Railway configuration, pre-deploy,
+  health check, access log)
 - **Related:** ADR 0002 (hosting), ADR 0003 (sync Django), ADR 0005 (frontend, isolated tools),
   ADR 0006 (CI and quality gates)
 - **Spike:** Railway project `accrubook-spike`, deleted after the spike
@@ -66,6 +67,25 @@ Step 5i (Neon) added four more, checked from the production image against Neon s
     the server: with it, a connection succeeded even with an empty CA file.
 18. **Neon Free limits.** Scale to zero after 5 minutes cannot be disabled; each project gets 100
     CU-hours a month; a suspended compute wakes in "a few hundred milliseconds".
+
+Step 5j added seven more, from Railway's documentation and the source of its SDK (3.17.0) and CLI
+(5.75.0), checked on 2026-12-03:
+
+19. **Railway's US East (Virginia) region is `us-east4-eqdc4a`.** `iad` exists only as a bucket
+    region in the SDK. Railway's docs also say a service's region "can be changed at any time" in
+    the dashboard; fact 8, from the spike, is about `railway config plan`.
+20. **The CLI reads `.railway/railway.ts` unless `--file` names another file.**
+21. **The npm package `@railway/cli` does not contain the CLI.** Its install script downloads the
+    binary from the GitHub release without checking it. GitHub lists a SHA-256 digest for every
+    release asset.
+22. **The pre-deploy command runs in a separate container with the service's variables.** A
+    non-zero exit stops the deploy, and there is no time limit unless one is set. The docs do not
+    say whether a shell runs the command or which directory it starts in.
+23. **Health checks wait 300 seconds by default** and use the `PORT` that Railway injects. The docs
+    do not say whether they send `X-Forwarded-Proto`.
+24. **The first request to a sleeping service may get a 502.**
+25. **Variables can reference others with `${{ NAME }}`**, and `RAILWAY_PUBLIC_DOMAIN` holds the
+    service's generated domain. The docs show such references only across services.
 
 ## Decision
 
@@ -137,6 +157,12 @@ Rollback means deploying a previous digest. This is only safe because of the nex
   endpoint. Settings read one variable, `DATABASE_URL`: the process that runs `migrate` gets the
   direct URL in it. Step 5i ran `migrate` this way on staging from the production image, and a
   second run applied nothing.
+- The pre-deploy command is `backend/bin/predeploy` (`/app/bin/predeploy` in the image). It copies
+  `DATABASE_DIRECT_URL` into `DATABASE_URL` for its own process only and refuses to run without
+  it, so it never migrates through the pooler. It needs no shell syntax and no working directory
+  from Railway (fact 22). The image smoke test checks the refusal, a migration while
+  `DATABASE_URL` points to a host that cannot resolve, and a second run that applies nothing.
+  `migrate` prints plain text, not JSON: command output, not application logs.
 
 ### Database connections
 
@@ -164,8 +190,20 @@ Rollback means deploying a previous digest. This is only safe because of the nex
 - Secrets never appear in the file: they are set in Railway per environment. Every variable
   managed in Railway, secret or not, is declared with `preserve()` (fact 11). CI authenticates
   with project tokens scoped to one environment, stored as GitHub environment secrets.
-- Health check: `/api/health/` (readiness, checks the database). `healthcheck.railway.app` is in
-  `DJANGO_ALLOWED_HOSTS`.
+- One file, `infra/railway/railway.ts`, passed with `--file` (fact 20), describes both
+  environments: `ctx.isEnvironment()` switches only sleep and API docs, and an unknown environment
+  throws. The SDK is pinned exactly, and `make check` type-checks the file (ADR 0006).
+- The image comes from `ACCRUBOOK_IMAGE`, which must be
+  `ghcr.io/oscaralfaguz47/accrubook/backend@sha256:<digest>`: a tag throws before Railway is
+  contacted. Image auto-updates are disabled, so only an apply changes what runs.
+- The CLI is installed from its GitHub release and checked against GitHub's SHA-256 digest, never
+  from npm (fact 21).
+- The service is created with `replicas: { "us-east4-eqdc4a": 1 }` (fact 19).
+- Health check: `/api/health/` (readiness, checks the database), 120-second timeout.
+  `DJANGO_ALLOWED_HOSTS` is `${{RAILWAY_PUBLIC_DOMAIN}},healthcheck.railway.app`. The health path
+  is exempt from the HTTPS redirect (`SECURE_REDIRECT_EXEMPT`), because a 301 would fail every
+  deploy if the check arrives without `X-Forwarded-Proto` (fact 23); it sets no cookies and
+  returns no private data.
 
 ### Application server
 
@@ -185,6 +223,8 @@ Rollback means deploying a previous digest. This is only safe because of the nex
 - `python manage.py check --deploy` must pass with production-like settings.
 - HTTPS is enforced (HSTS, secure cookies). Railway terminates TLS, so Django trusts the
   forwarded protocol header only from Railway's proxy.
+- gunicorn's access log adds the `X-Real-IP` and `X-Forwarded-Proto` request headers, so the logs
+  show what reached the app, for example a client-sent value the proxy failed to overwrite.
 
 ### SPA and DNS
 
@@ -240,6 +280,8 @@ Rollback means deploying a previous digest. This is only safe because of the nex
 - Hobby keeps 7 days of logs.
 - Throttle counters live in each gunicorn worker's memory: limits are approximate (up to one
   counter per worker) and reset on deploy. Revisit with a shared cache in Slice 1.
+- The access log holds client IP addresses, which are personal data; Hobby keeps logs for 7 days.
+- The Railway CLI is upgraded by hand: Dependabot does not update a release pinned by its digest.
 
 ## To verify before implementation
 
@@ -262,3 +304,5 @@ Rollback means deploying a previous digest. This is only safe because of the nex
 - [ ] Pages applies preview variables at build time (test build).
 - [ ] DNSSEC status of `accrubook.com` before changing nameservers.
 - [x] `neondb_owner` attributes: `rolbypassrls` is true (fact 16, PR #25).
+- [ ] Railway resolves `${{RAILWAY_PUBLIC_DOMAIN}}` in the same service's variables.
+- [ ] Whether Railway's health check sends `X-Forwarded-Proto` (access log on staging).
