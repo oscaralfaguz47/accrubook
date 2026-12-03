@@ -38,4 +38,10 @@ logconfig_dict = {
 
 # gunicorn's default access format, with the byte count taken from Content-Length:
 # static files go out with sendfile, which leaves gunicorn's own counter at 0.
-access_log_format = '%(h)s %(l)s %(u)s %(t)s "%(r)s" %(s)s %({content-length}o)s "%(f)s" "%(a)s"'
+# The last two fields are the headers Railway's edge sets: the client's address (used
+# for throttling) and the original protocol. Logging them shows what reached the app,
+# for example a client-sent value the proxy failed to overwrite. A missing header is "-".
+access_log_format = (
+    '%(h)s %(l)s %(u)s %(t)s "%(r)s" %(s)s %({content-length}o)s "%(f)s" "%(a)s"'
+    ' "%({x-real-ip}i)s" "%({x-forwarded-proto}i)s"'
+)
