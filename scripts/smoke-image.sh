@@ -49,13 +49,20 @@ docker run --detach --name "$name-db" --network "$name" \
 db_url="postgres://postgres:smoke-test-only@$name-db:5432/postgres"
 
 # The postgres image restarts once after initdb; wait until it accepts TCP connections.
+# A failing condition never trips `set -e`, so running out of attempts must fail explicitly.
+db_ready=false
 for attempt in $(seq 1 15); do
   if docker exec "$name-db" pg_isready --host localhost --username postgres >/dev/null; then
+    db_ready=true
     break
   fi
   echo "Attempt $attempt/15: PostgreSQL not ready yet, retrying in 2 seconds."
   sleep 2
 done
+if [ "$db_ready" != true ]; then
+  echo "PostgreSQL did not accept connections after 15 attempts (30 seconds)." >&2
+  exit 1
+fi
 
 # Pre-deploy (ADR 0007). Without DATABASE_DIRECT_URL it must refuse to run instead of
 # migrating through DATABASE_URL, which is the pooled endpoint on Railway.
