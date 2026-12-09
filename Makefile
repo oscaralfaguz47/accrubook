@@ -7,7 +7,7 @@ OPENAPI_TOOL := npm --prefix frontend/tools/openapi-typescript
 INFRA_RAILWAY := npm --prefix infra/railway
 PRE_COMMIT := uv run --project backend --frozen pre-commit
 
-.PHONY: help setup hooks precommit up down restart logs ps migrate makemigrations schema api-types superuser shell test lint format check image smoke-image frontend-install frontend-dev frontend-check frontend-test infra-install infra-check railway-cli
+.PHONY: help setup hooks precommit up down restart logs ps migrate makemigrations schema api-types superuser shell test lint format check image smoke-image frontend-install frontend-dev frontend-check frontend-test infra-install infra-check railway-cli deploy
 
 
 help: ## Show available commands
@@ -126,3 +126,10 @@ RAILWAY_CLI_DIR ?= $(HOME)/.local/bin
 
 railway-cli: ## Install the pinned Railway CLI (SHA-256 checked) into RAILWAY_CLI_DIR
 	./scripts/install-railway-cli.sh $(RAILWAY_CLI_DIR)
+
+# Deploys an image CI published and attested on main (ADR 0007), for example:
+#   make deploy DEPLOY_ENV=staging IMAGE_DIGEST=sha256:<64 hex> REVISION=<main commit>
+# Needs RAILWAY_TOKEN, that environment's project token, and gh signed in. Quoted, so a
+# missing value reaches the script as empty and fails with its usage line.
+deploy: ## Deploy a CI-attested image to Railway (DEPLOY_ENV, IMAGE_DIGEST, REVISION)
+	./scripts/deploy-railway.sh "$(DEPLOY_ENV)" "$(IMAGE_DIGEST)" "$(REVISION)"
