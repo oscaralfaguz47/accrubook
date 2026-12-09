@@ -7,7 +7,7 @@ OPENAPI_TOOL := npm --prefix frontend/tools/openapi-typescript
 INFRA_RAILWAY := npm --prefix infra/railway
 PRE_COMMIT := uv run --project backend --frozen pre-commit
 
-.PHONY: help setup hooks precommit up down restart logs ps migrate makemigrations schema api-types superuser shell test lint format check image smoke-image frontend-install frontend-dev frontend-check frontend-test infra-install infra-check
+.PHONY: help setup hooks precommit up down restart logs ps migrate makemigrations schema api-types superuser shell test lint format check image smoke-image frontend-install frontend-dev frontend-check frontend-test infra-install infra-check railway-cli
 
 
 help: ## Show available commands
@@ -120,3 +120,9 @@ infra-install: ## Install the Railway IaC tool exactly as in its package-lock.js
 
 infra-check: ## Type-check the Railway infrastructure code (infra/railway/railway.ts)
 	$(INFRA_RAILWAY) run typecheck
+
+# Where `make railway-cli` installs the CLI. CI passes a folder of its own.
+RAILWAY_CLI_DIR ?= $(HOME)/.local/bin
+
+railway-cli: ## Install the pinned Railway CLI (SHA-256 checked) into RAILWAY_CLI_DIR
+	./scripts/install-railway-cli.sh $(RAILWAY_CLI_DIR)
