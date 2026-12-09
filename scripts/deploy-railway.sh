@@ -36,6 +36,11 @@ esac
 # run with a token scoped to one environment (ADR 0007).
 [ -z "${RAILWAY_API_TOKEN:-}" ] ||
   fail "RAILWAY_API_TOKEN is set; deploy with a project token (RAILWAY_TOKEN) only."
+# How long to wait for Railway to run the image. Not a trust anchor: it cannot change what is
+# deployed, so tests may shorten it.
+wait_seconds="${RAILWAY_DEPLOY_WAIT_SECONDS:-600}"
+[[ "$wait_seconds" =~ ^[0-9]+$ ]] ||
+  fail "RAILWAY_DEPLOY_WAIT_SECONDS must be a whole number of seconds; got '$wait_seconds'."
 
 # Provenance gate: CI's own workflow, on main, from this exact commit, on a GitHub-hosted
 # runner. Only fields from the signing certificate are checked, which the workflow cannot
@@ -69,3 +74,35 @@ case "$plan_status" in
     ;;
   *) fail "railway config plan failed for $environment (exit code $plan_status)." ;;
 esac
+
+# Railway: wait until the newest deployment of api runs this exact image. apply returns while
+# the deployment is still starting, and Railway reports statuses its docs do not list
+# (INITIALIZING), so known-good statuses pass, known-bad ones fail, and any other status keeps
+# waiting until the time limit.
+deadline=$((SECONDS + wait_seconds))
+echo "Waiting up to ${wait_seconds}s for Railway to run $ACCRUBOOK_IMAGE in $environment."
+
+while :; do
+  # The newest deployment comes first. A missing field prints "none": a failed build records
+  # no image digest, so it never matches and the loop keeps waiting.
+  latest="$(railway deployment list --service api --environment "$environment" --limit 1 --json |
+    jq -r '(.[0] // {}) | [.id // "none", .status // "none", .meta.imageDigest // "none"] | join(" ")')" ||
+    fail "Could not read the deployments of api in $environment."
+  read -r deployment_id status running_digest <<<"$latest"
+
+  if [ "$running_digest" = "$digest" ]; then
+    case "$status" in
+      SUCCESS | SLEEPING)
+        echo "Deployment $deployment_id runs $digest ($status)."
+        break
+        ;;
+      FAILED | CRASHED | REMOVED | SKIPPED)
+        fail "Deployment $deployment_id of $digest ended as $status. Read its logs with: railway logs --build $deployment_id (or --deployment)."
+        ;;
+    esac
+  fi
+
+  [ "$SECONDS" -lt "$deadline" ] ||
+    fail "Timed out after ${wait_seconds}s: the newest deployment is $deployment_id ($status, $running_digest), not a healthy $digest."
+  sleep 10
+done
