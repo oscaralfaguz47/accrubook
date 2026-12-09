@@ -22,8 +22,11 @@ fail() {
   exit 1
 }
 
+# Each environment's public health URL, fixed here like the trust anchors above: railway config
+# does not manage domains (ADR 0007, fact 27). Production has no domain yet, so it is refused.
 case "$environment" in
-  staging | production) ;;
+  staging) health_url="https://api-staging-35e97a35.up.railway.app/api/health/" ;;
+  production) fail "Production has no domain yet; add its health URL here when it is set up." ;;
   *) fail "Unknown environment '$environment'; expected staging or production." ;;
 esac
 [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] ||
@@ -36,8 +39,8 @@ esac
 # run with a token scoped to one environment (ADR 0007).
 [ -z "${RAILWAY_API_TOKEN:-}" ] ||
   fail "RAILWAY_API_TOKEN is set; deploy with a project token (RAILWAY_TOKEN) only."
-# How long to wait for Railway to run the image. Not a trust anchor: it cannot change what is
-# deployed, so tests may shorten it.
+# How long to wait for Railway to run the image, and again for the API to answer. Not a trust
+# anchor: it cannot change what is deployed, so tests may shorten it.
 wait_seconds="${RAILWAY_DEPLOY_WAIT_SECONDS:-600}"
 [[ "$wait_seconds" =~ ^[0-9]+$ ]] ||
   fail "RAILWAY_DEPLOY_WAIT_SECONDS must be a whole number of seconds; got '$wait_seconds'."
@@ -106,3 +109,16 @@ while :; do
     fail "Timed out after ${wait_seconds}s: the newest deployment is $deployment_id ($status, $running_digest), not a healthy $digest."
   sleep 10
 done
+
+# The API must answer on its public domain, through Railway's proxy and TLS. The first request
+# to a sleeping service may get a 502 (ADR 0007, fact 24), so each attempt is a fresh request
+# until the time limit. The body is checked too: a redirect is not an error for curl.
+deadline=$((SECONDS + wait_seconds))
+echo "Checking $health_url"
+until response="$(curl --fail --silent --show-error --max-time 10 --proto '=https' "$health_url")" &&
+  [[ "$response" == *'"status": "ok"'* ]]; do
+  [ "$SECONDS" -lt "$deadline" ] ||
+    fail "Timed out after ${wait_seconds}s: $health_url did not report ok (last body: '${response:-none}')."
+  sleep 5
+done
+echo "Deployed $ACCRUBOOK_IMAGE to $environment; $health_url reports ok."
