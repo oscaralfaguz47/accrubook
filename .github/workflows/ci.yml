@@ -14,8 +14,9 @@ on:
 permissions:
   contents: read
 
-# A new push to a PR cancels the older run of that PR. Runs on main are never
-# cancelled, so every merge commit gets a full result.
+# A new push to a PR cancels the older run of that PR. A run on main is never cancelled
+# once it starts, but a main run still waiting is replaced by a newer one (GitHub keeps one
+# pending run per group), so the newest merge always gets a full run and its deploy.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
