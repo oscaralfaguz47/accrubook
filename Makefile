@@ -5,9 +5,10 @@ BACKEND := $(COMPOSE) exec backend
 FRONTEND := npm --prefix frontend
 OPENAPI_TOOL := npm --prefix frontend/tools/openapi-typescript
 INFRA_RAILWAY := npm --prefix infra/railway
+INFRA_CLOUDFLARE := npm --prefix infra/cloudflare
 PRE_COMMIT := uv run --project backend --frozen pre-commit
 
-.PHONY: help setup hooks precommit up down restart logs ps migrate makemigrations schema api-types superuser shell test lint format check image smoke-image frontend-install frontend-dev frontend-check frontend-test frontend-build spa-files infra-install infra-check railway-cli deploy
+.PHONY: help setup hooks precommit up down restart logs ps migrate makemigrations schema api-types superuser shell test lint format check image smoke-image frontend-install frontend-dev frontend-check frontend-test frontend-build spa-files infra-install infra-check cloudflare-install railway-cli deploy
 
 
 help: ## Show available commands
@@ -126,6 +127,12 @@ infra-install: ## Install the Railway IaC tool exactly as in its package-lock.js
 
 infra-check: ## Type-check the Railway infrastructure code (infra/railway/railway.ts)
 	$(INFRA_RAILWAY) run typecheck
+
+# --ignore-scripts: no install script runs. Wrangler's binaries (workerd, esbuild) still come
+# from the lockfile, integrity-checked; workerd's script would download one unchecked if its
+# platform package were missing (ADR 0007).
+cloudflare-install: ## Install Wrangler exactly as in infra/cloudflare/package-lock.json
+	$(INFRA_CLOUDFLARE) ci --ignore-scripts
 
 # Where `make railway-cli` installs the CLI. CI passes a folder of its own.
 RAILWAY_CLI_DIR ?= $(HOME)/.local/bin

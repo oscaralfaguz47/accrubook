@@ -89,6 +89,20 @@ updates:
       prefix: chore
       include: scope
 
+  # Cloudflare deploy tool (Wrangler) for the SPA (ADR 0007). Installed with --ignore-scripts.
+  - package-ecosystem: npm
+    directory: /infra/cloudflare
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      cloudflare-minor-and-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore
+      include: scope
+
   # Base images in backend/Dockerfile (python, uv).
   - package-ecosystem: docker
     directory: /backend
