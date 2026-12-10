@@ -60,6 +60,11 @@ export default defineRailway((ctx) => {
       DJANGO_API_DOCS_ENABLED: isProduction ? "false" : "true",
       // Railway resolves ${{...}} to the service's generated domain at deploy time.
       DJANGO_ALLOWED_HOSTS: "${{RAILWAY_PUBLIC_DOMAIN}},healthcheck.railway.app",
+      // The SPA's exact origin on Cloudflare (one account per environment, ADR 0007). No
+      // origin patterns: preview URLs are off, so nothing else may call the API.
+      CORS_ALLOWED_ORIGINS: isProduction
+        ? "https://accrubook.accrubook.workers.dev"
+        : "https://accrubook-staging.accrubook-staging.workers.dev",
       // Secrets: set in Railway per environment, never in this file.
       DJANGO_SECRET_KEY: preserve(),
       DATABASE_URL: preserve(),

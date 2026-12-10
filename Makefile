@@ -8,7 +8,7 @@ INFRA_RAILWAY := npm --prefix infra/railway
 INFRA_CLOUDFLARE := npm --prefix infra/cloudflare
 PRE_COMMIT := uv run --project backend --frozen pre-commit
 
-.PHONY: help setup hooks precommit up down restart logs ps migrate makemigrations schema api-types superuser shell test lint format check image smoke-image frontend-install frontend-dev frontend-check frontend-test frontend-build spa-files infra-install infra-check cloudflare-install railway-cli deploy
+.PHONY: help setup hooks precommit up down restart logs ps migrate makemigrations schema api-types superuser shell test lint format check image smoke-image frontend-install frontend-dev frontend-check frontend-test frontend-build spa-files infra-install infra-check cloudflare-install railway-cli deploy deploy-spa
 
 
 help: ## Show available commands
@@ -146,3 +146,8 @@ railway-cli: ## Install the pinned Railway CLI (SHA-256 checked) into RAILWAY_CL
 # missing value reaches the script as empty and fails with its usage line.
 deploy: ## Deploy a CI-attested image to Railway (DEPLOY_ENV, IMAGE_DIGEST, REVISION)
 	./scripts/deploy-railway.sh "$(DEPLOY_ENV)" "$(IMAGE_DIGEST)" "$(REVISION)"
+
+# Deploys an SPA build archive CI attested on main to Cloudflare (ADR 0007). Needs
+# CLOUDFLARE_API_TOKEN, that environment's account token, gh signed in and make cloudflare-install.
+deploy-spa: ## Deploy a CI-attested SPA build to Cloudflare (DEPLOY_ENV, SPA_ARCHIVE, REVISION)
+	./scripts/deploy-spa.sh "$(DEPLOY_ENV)" "$(SPA_ARCHIVE)" "$(REVISION)"
