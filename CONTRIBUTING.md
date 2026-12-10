@@ -40,12 +40,18 @@
 | CI, `pre-commit` job | Every hook on all files (`make precommit`)               | Every pull request and push to `main` |
 | CI, `production image` job | Build the production image and smoke-test it (`make image`, `make smoke-image`) | Every pull request |
 | CI, `publish image` job | The same build and smoke test, then push to GHCR, record the digest and attest provenance | Every push to `main` |
-| CI, `deploy staging` job | `make deploy` with that digest: verify the attestation, plan and apply on Railway, wait for the digest, check `/api/health/` | Every push to `main`, after `publish image` |
-| CI, `deploy production` job | The same `make deploy`, same digest, on Railway production | Every push to `main`, after `deploy staging`, once a reviewer approves |
+| Deploy, `resolve image` job | Read the digest `publish image` recorded and check its shape | After CI succeeds on a push to `main` |
+| Deploy, `deploy staging` job | `make deploy` with that digest: verify the attestation, plan and apply on Railway, wait for the digest, check `/api/health/` | After `resolve image` |
+| Deploy, `deploy production` job | The same `make deploy`, same digest, on Railway production | After `deploy staging`, once a reviewer approves |
 
-`deploy staging` and `deploy production` are not required checks: they run after the merge. If
-one fails, that environment keeps running the previous image; read the job log, fix the cause in a
-new pull request, and the next merge deploys again.
+The deploys live in their own workflow, Deploy (`.github/workflows/deploy.yml`), which starts when
+a CI run on `main` succeeds. They run after the merge, so they are not required checks, and the
+CI badge in the README tracks code quality only: a deploy waiting for approval, rejected or failed
+never turns it red. If a deploy fails, that environment keeps running the previous image; read the
+job log, fix the cause in a new pull request, and the next merge deploys again.
+
+Changes to `deploy.yml` take effect only once they are on `main`: GitHub starts a `workflow_run`
+workflow from the default branch's copy, so a pull request cannot run its own version.
 
 Don't use `git commit --no-verify` to get past a failing hook. CI runs the same hooks, and the
 pull request can't be merged until they pass. To run every hook on all files locally:
@@ -150,8 +156,9 @@ For production, use `--environment production` and the `neon-prod-*` files.
 
 ## Deploying to production
 
-Every push to `main` that reaches a healthy staging stops at `deploy production`, waiting for a
-reviewer of the GitHub environment `production` (ADR 0007). Before approving, check:
+Every push to `main` that reaches a healthy staging stops at `deploy production` in its Deploy
+workflow run, waiting for a reviewer of the GitHub environment `production` (ADR 0007). Before
+approving, check:
 
 1. `deploy staging` in the same run is green: it deployed this digest and `/api/health/` answered.
 2. Dependency updates merged since the last production deploy are at least 7 days old (the same
@@ -159,9 +166,12 @@ reviewer of the GitHub environment `production` (ADR 0007). Before approving, ch
 3. Migrations in the change are backward compatible (expand/contract), so the previous version
    keeps working while the new one starts.
 
-Then, in the workflow run: **Review deployments** → `production` → **Approve and deploy**, or
-**Reject** to keep production on its current image. A rejected run is not retried; the next merge
-asks again.
+Then, in the Deploy workflow run: **Review deployments** → `production` → **Approve and deploy**.
+
+If a check is not met yet, for example an update still inside its cooldown, leave the approval
+pending: production keeps its current image, and CI and staging deploys go on for the next merges.
+**Reject** only to refuse that digest for good. A rejected run is not retried; the next merge asks
+again.
 
 **Rollback:** revert the change on `main` with a pull request. The revert is a new image that goes
 through CI, staging and approval like any other change. Never fix production by hand in Railway:
@@ -178,9 +188,27 @@ workspace token (`RAILWAY_API_TOKEN`), because those reach every environment.
   in Railway after who uses them and where, for example `ci-deploy-staging`,
   `ci-deploy-production` and `local-<name>-staging`, so you know which one to revoke.
 - There is no local production token. `ci-deploy-production` exists only in GitHub; work that needs
-  production by hand, such as its one-time setup, uses your personal `railway login`.
+  production by hand, such as its one-time setup, uses your personal `railway login`. Run
+  `railway logout` as soon as that work is done: it deletes the session the CLI saved on your
+  machine, so the only Railway credential left on disk is your staging token. It does not call
+  Railway to revoke the session.
 - Pass a token from its file, so it never appears on a command line or in the shell history:
   `RAILWAY_TOKEN="$(tr -d '\n' < ~/.config/accrubook/railway-staging-token)" railway …`.
+
+**Your local staging token** (once per person, and again if it may have leaked):
+
+1. In Railway, create a project token for the project `accrubook` and the environment `staging`,
+   named `local-<name>-staging`.
+2. Save it at a hidden prompt, in a file only you can read. The shell history records the
+   command, never the token:
+   `( umask 077; IFS= read -rsp 'Token: ' t; printf '%s' "$t" > ~/.config/accrubook/railway-staging-token.new; echo )`
+3. Check that it reads staging and is refused for production (the negative control):
+   `RAILWAY_TOKEN="$(tr -d '\n' < ~/.config/accrubook/railway-staging-token.new)" railway deployment list --service api --environment staging --limit 1 --json`
+   lists the newest staging deployment; the same command with `--environment production` fails.
+4. Replace the old file:
+   `mv ~/.config/accrubook/railway-staging-token.new ~/.config/accrubook/railway-staging-token`.
+   Then revoke in Railway the token the old file held. If it was a CI token, rotate that token
+   first (below), because its value has been on disk.
 
 **Rotating the CI token** (on a schedule, or at once if it may have leaked):
 
@@ -188,9 +216,9 @@ workspace token (`RAILWAY_API_TOKEN`), because those reach every environment.
    named like the old one.
 2. Replace the GitHub secret, typing the value at the hidden prompt:
    `gh secret set RAILWAY_TOKEN --env <environment> --repo oscaralfaguz47/accrubook`.
-3. Re-run the latest deploy job of that environment on `main` (`deploy production` asks for
-   approval again). It must pass: the attestation, the plan ("already up to date") and the health
-   check all run with the new token.
+3. Re-run the latest deploy job of that environment in the Deploy workflow on `main`
+   (`deploy production` asks for approval again). It must pass: the attestation, the plan
+   ("already up to date") and the health check all run with the new token.
 4. Only then revoke the old token in Railway. Until step 3 passes, the old one still works, so a
    wrong new token never leaves CI without a way to deploy.
 

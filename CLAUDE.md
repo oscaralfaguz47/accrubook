@@ -11,7 +11,8 @@ payment runs, accounts payable and the ledger. Monorepo with a Django REST API a
 - `infra/railway/`: Railway infrastructure as code (`railway.ts`), an isolated Node tool with its
   own lockfile and `tsconfig.json` (ADR 0007).
 - `docs/adr/`: Architecture Decision Records.
-- `.github/`: CI workflow (`workflows/ci.yml`) and `dependabot.yml`.
+- `.github/`: CI workflow (`workflows/ci.yml`), Deploy workflow (`workflows/deploy.yml`) and
+  `dependabot.yml`.
 - `scripts/`: shell scripts called by the Makefile (`smoke-image.sh`).
 - Root: `docker-compose.yml`, `Makefile`, `.pre-commit-config.yaml`, `README.md`, `CONTRIBUTING.md`.
 
@@ -115,14 +116,20 @@ is bind-mounted at `/app`. The frontend runs on the host with Node 26 (`frontend
   `main`, with the same Docker Compose stack used locally. Then pull requests build and smoke-test
   the production image (`production image`). On `main`, `publish image` does the same, pushes that
   image to GHCR tagged with the commit SHA, records its digest and attests its provenance
-  (ADR 0007). Only `publish image` has `packages: write`. Then `deploy staging` deploys that
-  digest to Railway staging with `make deploy`: verify the attestation, plan and apply, wait for
-  the digest, check `/api/health/` on the public domain. It is the only job in the GitHub
-  environment `staging` (branch policy: `main` only), which holds `RAILWAY_TOKEN`, a project token
-  scoped to staging.
+  (ADR 0007). Only `publish image` has `packages: write`. It uploads the attested digest as an
+  artifact; CI deploys nothing, so its badge tracks code quality only.
+- Deploys live in `.github/workflows/deploy.yml` (Deploy), started by `workflow_run` after a
+  successful CI run for a push to `main` (ADR 0006). `resolve image` (the only job with
+  `actions: read`, no environment, no secret) reads and checks the digest and the tested commit.
+  Then `deploy staging` deploys that digest to Railway staging with `make deploy`: verify the
+  attestation, plan and apply, wait for the digest, check `/api/health/` on the public domain. It
+  is the only job in the GitHub environment `staging` (branch policy: `main` only), which holds
+  `RAILWAY_TOKEN`, a project token scoped to staging. Changes to `deploy.yml` take effect only
+  once merged.
 - After staging, `deploy production` deploys the same digest in the GitHub environment
   `production` (branch policy: `main` only, a required reviewer, no admin bypass); its
-  `RAILWAY_TOKEN` is scoped to production and exists only in GitHub.
+  `RAILWAY_TOKEN` is scoped to production and exists only in GitHub. An approval may stay pending;
+  reject only to refuse a digest for good.
 - GitHub Actions and pre-commit hook repositories are pinned to full commit SHAs with a
   `# vX.Y.Z` comment. Dependabot proposes updates weekly with a 7-day cooldown; deliberate upgrades
   (Python minor and major, Django and PostgreSQL major, `@types/node` major, TypeScript major in

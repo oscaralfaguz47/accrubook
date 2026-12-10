@@ -6,7 +6,8 @@
   Neon connections, TLS, owner role); 2026-12-03 (step 5j: Railway configuration, pre-deploy,
   health check, access log; then the first apply to staging, with its evidence); 2026-12-10
   (PR B: the deploy script and the `deploy staging` job, with their evidence); 2026-12-10 (step 5k:
-  production bootstrap and the `deploy production` job, with their evidence)
+  production bootstrap and the `deploy production` job, with their evidence); 2026-12-10 (deploys
+  move to the Deploy workflow, ADR 0006)
 - **Related:** ADR 0002 (hosting), ADR 0003 (sync Django), ADR 0005 (frontend, isolated tools),
   ADR 0006 (CI and quality gates)
 - **Spike:** Railway project `accrubook-spike`, deleted after the spike
@@ -158,7 +159,8 @@ CLI 5.75.0 and SDK 3.17.0:
 42. **A GitHub environment's branch policy stops a job before any step runs.** The `staging`
     environment allows the `main` branch only. A throwaway pull request (#38) that ran
     `deploy staging` got a failed job with zero steps (run 48404032627), so `RAILWAY_TOKEN` never
-    reached it.
+    reached it. Read back from GitHub's API on 2026-12-10: `can_admins_bypass: false` and one
+    custom branch policy, `main`, so an administrator cannot skip the policy either.
 
 Step 5k (production) added six more, checked on 2026-12-10 with CLI 5.75.0 and SDK 3.20.1:
 
@@ -190,6 +192,13 @@ Step 5k (production) added six more, checked on 2026-12-10 with CLI 5.75.0 and S
     `environment(id:)` returned it by name (control). The same query for the production
     environment returned "Not Authorized" with `data: null`. Only reads were tried: a write to
     production was not attempted on purpose.
+49. **A rejected approval turns the CI badge red.** The first `deploy production` on `main` (run
+    48645960467) waited for a reviewer and was rejected, because the image carried a uv release
+    still inside the 7-day cooldown. Every other job that ran in that run passed, but it concluded
+    `failure`, and the README badge (`ci.yml/badge.svg?branch=main`) served "CI - failing". The
+    same run proves the approval gate: production did not change. The API's record of that run
+    has `event: push`, `head_branch: main`, `head_sha` and `head_repository`, the fields the
+    Deploy workflow checks.
 
 ## Decision
 
@@ -236,8 +245,10 @@ Step 5k (production) added six more, checked on 2026-12-10 with CLI 5.75.0 and S
    Container Registry, tagged with the full commit SHA and labeled with its source and revision.
    It records the registry digest and signs a build provenance attestation for it. Pull requests
    run the same build and smoke test without pushing.
-3. CI deploys that image to staging automatically: the `deploy staging` job runs `make deploy`
-   (see "Deploy script").
+3. When that CI run succeeds, the Deploy workflow (`deploy.yml`) starts and deploys the image to
+   staging automatically: `resolve image` reads the digest CI recorded, and `deploy staging` runs
+   `make deploy` with it (see "Deploy script"). Deploys sit outside CI so that the CI badge reports
+   code quality only, and a pending approval never holds CI (ADR 0006, fact 49).
 4. After `deploy staging` succeeds, the `deploy production` job deploys **the same image
    digest** with `make deploy`. It runs in the GitHub environment `production`, which allows
    `main` only and waits for a required reviewer, with no admin bypass (fact 45). Nothing is
@@ -354,8 +365,11 @@ Rollback means deploying a previous digest. This is only safe because of the nex
 - The Railway CLI is installed with `scripts/install-railway-cli.sh` (`make railway-cli`): release
   5.75.0 for Linux x86_64, checked against its SHA-256 and its reported version before it is
   installed. Any failed check installs nothing.
-- In CI, only the `deploy staging` and `deploy production` jobs run it, on `main`, each in the
-  GitHub environment of the same name. Both environments allow the `main` branch only (facts 42
+- In GitHub Actions, only the `deploy staging` and `deploy production` jobs of the Deploy
+  workflow run it, after a successful CI run for a push to `main`, each in the GitHub environment
+  of the same name. They pass the commit that CI run tested (`workflow_run.head_sha`), never the
+  newest `main`, so the attestation's `--source-digest` matches even when another merge lands
+  during a deploy. Both environments allow the `main` branch only (facts 42
   and 45) and hold a project token scoped to that environment as `RAILWAY_TOKEN`. The production
   token exists only in GitHub. Both jobs keep `attestations: read`: public repositories do not
   need it (fact 44), but it names what the job reads and keeps working if the repository becomes
@@ -469,8 +483,13 @@ Rollback means deploying a previous digest. This is only safe because of the nex
       "Specs and limits").
 - [x] Railway sets `X-Real-IP` to the client address and overwrites a client-sent value
       (staging, with a local negative control; fact 32).
-- [ ] GitHub environment required reviewers on a public repository with one maintainer: set up and
-      read back (fact 45); the first `deploy production` on `main` must wait for approval.
+- [x] GitHub environment required reviewers on a public repository with one maintainer: set up and
+      read back (fact 45); the first `deploy production` on `main` waited for approval and was
+      rejected (run 48645960467, fact 49).
+- [ ] The Deploy workflow deploys staging after CI succeeds on `main`, and the `staging` branch
+      policy accepts its `workflow_run` job (the merge of this change).
+- [ ] After a pull request's CI run, the Deploy workflow starts but skips every job (negative
+      control, the next pull request).
 - [x] The image trusts Debian's CA bundle for `verify-full`; the bundled libpq is 18.0.6
       (fact 15, PR #25).
 - [ ] Pages applies preview variables at build time (test build).

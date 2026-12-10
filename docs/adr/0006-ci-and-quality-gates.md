@@ -3,8 +3,8 @@
 - **Status:** Accepted
 - **Date:** 2026-11-25
 - **Amended:** 2026-11-25 (uv version policy, noreply commit email), 2026-12-02 (uv floor follows
-  Dependabot), 2026-12-03 (infra/railway), 2026-12-10 (deploy staging, deploy production); see
-  "Amendments"
+  Dependabot), 2026-12-03 (infra/railway), 2026-12-10 (deploy staging, deploy production; then
+  the Deploy workflow); see "Amendments"
 - **Related:** ADR 0005 (frontend stack, TypeScript 5 in the isolated tool)
 
 ## Context
@@ -140,3 +140,21 @@ public. Before that change, the full git history was checked for committed secre
   it: the job is skipped there, and a throwaway pull request that used the environment directly
   was refused with zero steps. It is not a required check either: a rejected or failed
   `deploy production` leaves production on the previous image.
+- **2026-12-10, Deploy workflow.** Both deploy jobs moved out of CI into their own workflow,
+  Deploy (`.github/workflows/deploy.yml`), started by `workflow_run` when CI completes. Two
+  problems made the move necessary. First, a status badge reports a whole workflow, so rejecting
+  the first `deploy production` turned the README's CI badge red although every quality job had
+  passed (ADR 0007, fact 49). Second, CI's concurrency group for `main` keeps one run in progress
+  and one pending: an approval left waiting would have held the next merges' CI runs, and their
+  staging deploys, until someone decided. Now CI ends with `publish image`, which uploads the
+  attested digest as an artifact, and the badge reports code quality only. In Deploy, a first
+  job, `resolve image`, runs only when the CI run succeeded for a push to `main` of this
+  repository: `workflow_run` also fires after pull request runs, including runs from forks, and
+  its jobs can get secrets. It is the only job with `actions: read` (to download the artifact),
+  has no environment and no secret, checks the digest and the commit SHA against strict patterns,
+  and passes them on as job outputs, so a production approval that waits for days does not
+  depend on the artifact still existing. The deploy jobs keep their environments, permissions and
+  concurrency groups, and check out the commit CI tested, not the newest `main`. The attestation
+  gate in the deploy script did not change: it still requires `ci.yml` as the signer workflow.
+  Rejected alternatives: leaving production pending inside CI (it blocks CI), and filtering the
+  badge (no badge filter excludes one job).
