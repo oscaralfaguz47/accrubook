@@ -192,7 +192,8 @@ jobs:
     environment: staging
     permissions:
       contents: read
-      # gh attestation verify reads the image's provenance attestation.
+      # gh attestation verify reads the image's provenance attestation. Public repositories do not
+      # need this permission (ADR 0007, fact 44); it keeps the job working if the repo goes private.
       attestations: read
     # One deploy to staging at a time; a running deploy is never cancelled halfway.
     concurrency:
@@ -242,7 +243,8 @@ jobs:
     environment: production
     permissions:
       contents: read
-      # gh attestation verify reads the image's provenance attestation.
+      # gh attestation verify reads the image's provenance attestation. Public repositories do not
+      # need this permission (ADR 0007, fact 44); it keeps the job working if the repo goes private.
       attestations: read
     # One deploy to production at a time; a running deploy is never cancelled halfway.
     concurrency:
