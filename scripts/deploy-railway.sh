@@ -23,10 +23,10 @@ fail() {
 }
 
 # Each environment's public health URL, fixed here like the trust anchors above: railway config
-# does not manage domains (ADR 0007, fact 27). Production has no domain yet, so it is refused.
+# does not manage domains (ADR 0007, fact 27).
 case "$environment" in
   staging) health_url="https://api-staging-35e97a35.up.railway.app/api/health/" ;;
-  production) fail "Production has no domain yet; add its health URL here when it is set up." ;;
+  production) health_url="https://api-production-b56116b0.up.railway.app/api/health/" ;;
   *) fail "Unknown environment '$environment'; expected staging or production." ;;
 esac
 [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] ||
