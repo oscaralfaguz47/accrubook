@@ -1,6 +1,7 @@
 # Runs the same quality gate as `make check` on every pull request and on main,
-# then builds and smoke-tests the production image; on main it also publishes that
-# image to GHCR. The Makefile stays the single source of commands: this file only
+# then builds and smoke-tests the production image. On main it also publishes and
+# attests that image in GHCR and hands its digest to deploy.yml, which deploys it once
+# this run succeeds. The Makefile stays the single source of commands: this file only
 # prepares a clean machine and calls make. Publishing (registry login and push) is
 # CI-only on purpose, so it lives here and not in the Makefile.
 name: CI
@@ -16,7 +17,8 @@ permissions:
 
 # A new push to a PR cancels the older run of that PR. A run on main is never cancelled
 # once it starts, but a main run still waiting is replaced by a newer one (GitHub keeps one
-# pending run per group), so the newest merge always gets a full run and its deploy.
+# pending run per group), so the newest merge always gets a full run, and deploy.yml then
+# deploys it.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -128,9 +130,6 @@ jobs:
       # Sign the provenance attestation (OIDC identity of this run) and store it.
       id-token: write
       attestations: write
-    outputs:
-      # Registry digest of the pushed image: deploys use it, never the tag (ADR 0007).
-      digest: ${{ steps.push.outputs.digest }}
     env:
       IMAGE: ghcr.io/${{ github.repository }}/backend:${{ github.sha }}
     steps:
@@ -173,109 +172,22 @@ jobs:
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
 
+      # Hands the digest to deploy.yml, which starts after this run succeeds: job outputs do
+      # not cross workflows. Only an attested digest is handed over, and the deploy script
+      # refuses any digest this job did not attest.
+      - name: Record the digest for the Deploy workflow
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: printf '%s\n' "$DIGEST" > "$RUNNER_TEMP/digest"
+
+      - name: Upload the digest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-digest
+          path: ${{ runner.temp }}/digest
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Log out of GHCR
         if: always()
         run: docker logout ghcr.io
-
-  # On main only: deploys the image `publish image` just pushed to Railway staging with
-  # `make deploy` (ADR 0007). The script verifies the attestation, plans and applies, waits
-  # until Railway runs that digest, and checks /api/health/ on the public domain. Only this
-  # job uses the `staging` environment, which allows the main branch only, so RAILWAY_TOKEN
-  # never reaches a pull request.
-  deploy-staging:
-    name: deploy staging
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [publish]
-    runs-on: ubuntu-24.04
-    # The script waits up to 10 minutes for Railway and 10 more for the health check.
-    timeout-minutes: 25
-    environment: staging
-    permissions:
-      contents: read
-      # gh attestation verify reads the image's provenance attestation. Public repositories do not
-      # need this permission (ADR 0007, fact 44); it keeps the job working if the repo goes private.
-      attestations: read
-    # One deploy to staging at a time; a running deploy is never cancelled halfway.
-    concurrency:
-      group: deploy-staging
-      cancel-in-progress: false
-    env:
-      # Passed to make as data, never interpolated into a shell script.
-      IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
-    steps:
-      - name: Check out the code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Node (version from frontend/.nvmrc)
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: frontend/.nvmrc
-          cache: npm
-          cache-dependency-path: infra/railway/package-lock.json
-
-      - name: Install the Railway IaC tool (railway.ts needs its SDK)
-        run: make infra-install
-
-      - name: Install the Railway CLI (pinned, SHA-256 checked)
-        run: |
-          make railway-cli RAILWAY_CLI_DIR="$RUNNER_TEMP/bin"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-
-      - name: Deploy to staging
-        env:
-          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: make deploy DEPLOY_ENV=staging IMAGE_DIGEST="$IMAGE_DIGEST" REVISION="$GITHUB_SHA"
-
-  # On main only, after staging is healthy: promotes the same digest to Railway production
-  # (ADR 0007). The GitHub environment `production` allows the main branch only and waits for
-  # a required reviewer, so nothing reaches production without a person approving this run,
-  # and its RAILWAY_TOKEN (a project token scoped to production) is released only then.
-  deploy-production:
-    name: deploy production
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [publish, deploy-staging]
-    runs-on: ubuntu-24.04
-    # The script waits up to 10 minutes for Railway and 10 more for the health check.
-    timeout-minutes: 25
-    environment: production
-    permissions:
-      contents: read
-      # gh attestation verify reads the image's provenance attestation. Public repositories do not
-      # need this permission (ADR 0007, fact 44); it keeps the job working if the repo goes private.
-      attestations: read
-    # One deploy to production at a time; a running deploy is never cancelled halfway.
-    concurrency:
-      group: deploy-production
-      cancel-in-progress: false
-    env:
-      # The digest staging just ran: the same image, never a rebuild (ADR 0007).
-      IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
-    steps:
-      - name: Check out the code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Node (version from frontend/.nvmrc)
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: frontend/.nvmrc
-          cache: npm
-          cache-dependency-path: infra/railway/package-lock.json
-
-      - name: Install the Railway IaC tool (railway.ts needs its SDK)
-        run: make infra-install
-
-      - name: Install the Railway CLI (pinned, SHA-256 checked)
-        run: |
-          make railway-cli RAILWAY_CLI_DIR="$RUNNER_TEMP/bin"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-
-      - name: Deploy to production
-        env:
-          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: make deploy DEPLOY_ENV=production IMAGE_DIGEST="$IMAGE_DIGEST" REVISION="$GITHUB_SHA"
