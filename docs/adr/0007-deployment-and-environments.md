@@ -5,7 +5,8 @@
 - **Amended:** 2026-11-27 (step 5h: image registry, region check, uptime); 2026-12-02 (step 5i:
   Neon connections, TLS, owner role); 2026-12-03 (step 5j: Railway configuration, pre-deploy,
   health check, access log; then the first apply to staging, with its evidence); 2026-12-10
-  (PR B: the deploy script and the `deploy staging` job, with their evidence)
+  (PR B: the deploy script and the `deploy staging` job, with their evidence); 2026-12-10 (step 5k:
+  production bootstrap and the `deploy production` job, with their evidence)
 - **Related:** ADR 0002 (hosting), ADR 0003 (sync Django), ADR 0005 (frontend, isolated tools),
   ADR 0006 (CI and quality gates)
 - **Spike:** Railway project `accrubook-spike`, deleted after the spike
@@ -159,6 +160,37 @@ CLI 5.75.0 and SDK 3.17.0:
     `deploy staging` got a failed job with zero steps (run 48404032627), so `RAILWAY_TOKEN` never
     reached it.
 
+Step 5k (production) added six more, checked on 2026-12-10 with CLI 5.75.0 and SDK 3.20.1:
+
+43. **A deployment that fails before it runs records no digest.** The first production deployment
+    (`4171c197`) failed in the pre-deploy ("DATABASE_DIRECT_URL is required"), as planned. Its
+    record has `meta.image` (the reference with `@sha256:…`) but no `meta.imageDigest`; the
+    successful one after it (`d954139c`) has both. The deploy script matches either field, so a
+    failed migration fails the deploy at once instead of at the time limit.
+44. **Reading attestations needs no permission on a public repository.** Two jobs in a throwaway
+    pull request (#41, run 48643556275) ran the deploy script's `gh attestation verify` with
+    `contents: read` only and with `attestations: read` added: both passed.
+45. **The `production` environment refuses a pull request and waits for a person.** Read back
+    from GitHub's API: a `required_reviewers` rule with one reviewer, `prevent_self_review: false`,
+    `can_admins_bypass: false`, and a branch policy for `main` only. A job in #41 that used the
+    environment failed with zero steps: "Branch "refs/pull/41/merge" is not allowed to deploy to
+    production due to environment protection rules."
+46. **The deployment record holds the region in `multiRegionConfig`.** In
+    `meta.serviceManifest.deploy`, `region` is `null` and `multiRegionConfig` is
+    `{"us-east4-eqdc4a": {"numReplicas": 1}}`, in production and staging alike.
+47. **What production runs is what CI built on `main`.** Production deployment `d954139c` runs
+    `sha256:ddc808db693bb64cdbc17e2e932b8acd133a2a7b1b0d80c3e9d97185595dcc2b` with status
+    `SUCCESS`; `gh attestation verify` with the deploy script's flags passed for that digest (commit
+    `bb7dd4670c9ff5a10b9cf522c530f41dde837495`). On its public domain, `/api/health/` reports the
+    database ok, `/api/docs/` and `/api/schema/` return 404 (200 on staging), and plain HTTP gets a
+    301 to HTTPS.
+48. **Railway's API refuses a project token for another environment** (completes fact 38). Sent
+    straight to `https://backboard.railway.com/graphql/v2` with the `Project-Access-Token` header,
+    the staging token's `projectToken` query returned the staging environment, and
+    `environment(id:)` returned it by name (control). The same query for the production
+    environment returned "Not Authorized" with `data: null`. Only reads were tried: a write to
+    production was not attempted on purpose.
+
 ## Decision
 
 ### Two environments: staging and production
@@ -187,9 +219,14 @@ CLI 5.75.0 and SDK 3.17.0:
   replaces the manual check later (#17).
 - Sleep is explicit per environment (fact 9): `sleepApplication` is `false` in production and
   `true` in staging. Production needs the Hobby plan, because Free forces every service to sleep.
-- Until DNS moves to Cloudflare, staging answers on its generated domain,
-  `https://api-staging-35e97a35.up.railway.app`. Its region, `us-east4-eqdc4a`, was checked in
-  the deployment record when the service was created (2026-12-03).
+- Until DNS moves to Cloudflare, each environment answers on its generated domain: staging on
+  `https://api-staging-35e97a35.up.railway.app`, production on
+  `https://api-production-b56116b0.up.railway.app`. Both regions, `us-east4-eqdc4a`, were checked
+  in the deployment record when each service was created (2026-12-03 and 2026-12-10; fact 46).
+- Production was bootstrapped by hand, once, like staging: the first `apply` with a personal
+  `railway login` (no production token on disk), then the secrets, the domain and a redeploy.
+  It started from the image of commit `bb7dd46`, the last one before the uv 0.13.14 update, which
+  was still inside Dependabot's 7-day cooldown (fact 47).
 
 ### Build once, promote the same image
 
@@ -201,8 +238,10 @@ CLI 5.75.0 and SDK 3.17.0:
    run the same build and smoke test without pushing.
 3. CI deploys that image to staging automatically: the `deploy staging` job runs `make deploy`
    (see "Deploy script").
-4. A `production` GitHub environment with a required reviewer gates the production job, which
-   deploys **the same image digest**. Nothing is rebuilt for production.
+4. After `deploy staging` succeeds, the `deploy production` job deploys **the same image
+   digest** with `make deploy`. It runs in the GitHub environment `production`, which allows
+   `main` only and waits for a required reviewer, with no admin bypass (fact 45). Nothing is
+   rebuilt for production.
 
 Rollback means deploying a previous digest. This is only safe because of the next rule.
 
@@ -306,17 +345,24 @@ Rollback means deploying a previous digest. This is only safe because of the nex
   3. runs `railway config plan --detailed-exit-code` and applies only when it reports changes,
      never with `--confirm-destructive`, so a plan that removes a service or variable stops for a
      person;
-  4. waits until the newest deployment of `api` runs that digest (fact 40);
+  4. waits until the newest deployment of `api` runs that digest (fact 40), and fails at once if
+     that deployment failed before it ran (fact 43);
   5. checks `/api/health/` on the environment's public domain over HTTPS, retrying because a
      sleeping service may answer 502 first (fact 24).
 - Each environment's health URL is fixed in the script, because `railway config` does not manage
-  domains (fact 27). Production is refused until it has a domain.
+  domains (fact 27).
 - The Railway CLI is installed with `scripts/install-railway-cli.sh` (`make railway-cli`): release
   5.75.0 for Linux x86_64, checked against its SHA-256 and its reported version before it is
   installed. Any failed check installs nothing.
-- In CI, only the `deploy staging` job runs it, on `main`, in the GitHub environment `staging`. That
-  environment allows the `main` branch only (fact 42) and holds the staging project token as
-  `RAILWAY_TOKEN`.
+- In CI, only the `deploy staging` and `deploy production` jobs run it, on `main`, each in the
+  GitHub environment of the same name. Both environments allow the `main` branch only (facts 42
+  and 45) and hold a project token scoped to that environment as `RAILWAY_TOKEN`. The production
+  token exists only in GitHub. Both jobs keep `attestations: read`: public repositories do not
+  need it (fact 44), but it names what the job reads and keeps working if the repository becomes
+  private.
+- Rollback is a revert on `main`: it goes through CI, staging and approval like any change.
+  Expand/contract migrations (see "Migrations") keep the previous code working on the migrated
+  schema.
 
 ### Application server
 
@@ -402,27 +448,29 @@ Rollback means deploying a previous digest. This is only safe because of the nex
 - [x] Railway CLI plans `railway.ts` with the SDK installed in `infra/railway/` (spike, fact 10).
 - [x] A project token scoped to one environment plans that environment, and the CLI refuses it for
       another one (fact 38).
-- [ ] Railway's API refuses a project token for another environment (direct request; step 5k).
-- [ ] `deploy staging` applies from CI on `main` with the staging project token (first run on
-      `main`).
+- [x] Railway's API refuses a project token for another environment (a direct read; fact 48).
+- [x] `deploy staging` applies from CI on `main` with the staging project token (run
+      48602894051).
 - [x] A prebuilt image is promoted to a second environment without a rebuild (spike, fact 7).
 - [x] CI pushes the tested image to GHCR, tagged with the commit SHA, and records its digest;
       the registry serves that digest to anonymous clients (PR #23).
 - [x] Railway runs an image set by digest in one environment, and that digest is attested on
       `main` (facts 40 and 41).
-- [ ] CI sets the image by digest on `main` (first run of `deploy staging`).
-- [ ] Whether `gh attestation verify` in CI needs `attestations: read` on a public repository (the
-      job grants it; first run of `deploy staging`).
+- [x] CI sets the image by digest on `main` (run 48602894051).
+- [x] Whether `gh attestation verify` in CI needs `attestations: read` on a public repository: it
+      does not (fact 44).
 - [x] Railway accepts an image reference by digest (`image@sha256:…`); the deployment record
       shows the resolved digest (fact 34).
-- [ ] How CI reads a service's region from the deployment record (#17; manual for go-live).
+- [x] Where the deployment record holds a service's region: `multiRegionConfig` (fact 46). The CI
+      check that reads it is #17.
 - [x] How the pre-deploy command receives the direct database URL: `DATABASE_DIRECT_URL`, set in
       Railway and swapped in by `bin/predeploy`; DNS logs show the direct host (fact 33).
 - [x] Which forwarded-protocol header Railway sets: `X-Forwarded-Proto: https` (Railway docs,
       "Specs and limits").
 - [x] Railway sets `X-Real-IP` to the client address and overwrites a client-sent value
       (staging, with a local negative control; fact 32).
-- [ ] GitHub environment required reviewers on a public repository with one maintainer.
+- [ ] GitHub environment required reviewers on a public repository with one maintainer: set up and
+      read back (fact 45); the first `deploy production` on `main` must wait for approval.
 - [x] The image trusts Debian's CA bundle for `verify-full`; the bundled libpq is 18.0.6
       (fact 15, PR #25).
 - [ ] Pages applies preview variables at build time (test build).

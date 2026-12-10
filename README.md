@@ -156,6 +156,9 @@ Built as vertical slices, each one deployed to production:
   - [x] Frontend: React + TypeScript + Vite
   - [x] CI and quality gates: GitHub Actions, pre-commit, Dependabot, protected `main`
   - [ ] Deploy: Railway (API), Neon (PostgreSQL), Cloudflare Pages (frontend)
+    - [x] API on Railway staging and production, Neon PostgreSQL, production deploys approved by
+          a person
+    - [ ] Frontend on Cloudflare Pages, custom domains
 - [ ] **Slice 1:** tenants and authentication (JWT)
 - [ ] **Slice 2:** legal entities, clients and projects
 - [ ] **Slice 3:** consultants and effective-dated rate cards

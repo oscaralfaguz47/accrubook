@@ -192,7 +192,8 @@ jobs:
     environment: staging
     permissions:
       contents: read
-      # gh attestation verify reads the image's provenance attestation.
+      # gh attestation verify reads the image's provenance attestation. Public repositories do not
+      # need this permission (ADR 0007, fact 44); it keeps the job working if the repo goes private.
       attestations: read
     # One deploy to staging at a time; a running deploy is never cancelled halfway.
     concurrency:
@@ -227,3 +228,54 @@ jobs:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: make deploy DEPLOY_ENV=staging IMAGE_DIGEST="$IMAGE_DIGEST" REVISION="$GITHUB_SHA"
+
+  # On main only, after staging is healthy: promotes the same digest to Railway production
+  # (ADR 0007). The GitHub environment `production` allows the main branch only and waits for
+  # a required reviewer, so nothing reaches production without a person approving this run,
+  # and its RAILWAY_TOKEN (a project token scoped to production) is released only then.
+  deploy-production:
+    name: deploy production
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [publish, deploy-staging]
+    runs-on: ubuntu-24.04
+    # The script waits up to 10 minutes for Railway and 10 more for the health check.
+    timeout-minutes: 25
+    environment: production
+    permissions:
+      contents: read
+      # gh attestation verify reads the image's provenance attestation. Public repositories do not
+      # need this permission (ADR 0007, fact 44); it keeps the job working if the repo goes private.
+      attestations: read
+    # One deploy to production at a time; a running deploy is never cancelled halfway.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      # The digest staging just ran: the same image, never a rebuild (ADR 0007).
+      IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node (version from frontend/.nvmrc)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: infra/railway/package-lock.json
+
+      - name: Install the Railway IaC tool (railway.ts needs its SDK)
+        run: make infra-install
+
+      - name: Install the Railway CLI (pinned, SHA-256 checked)
+        run: |
+          make railway-cli RAILWAY_CLI_DIR="$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Deploy to production
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: make deploy DEPLOY_ENV=production IMAGE_DIGEST="$IMAGE_DIGEST" REVISION="$GITHUB_SHA"

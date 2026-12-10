@@ -23,10 +23,10 @@ fail() {
 }
 
 # Each environment's public health URL, fixed here like the trust anchors above: railway config
-# does not manage domains (ADR 0007, fact 27). Production has no domain yet, so it is refused.
+# does not manage domains (ADR 0007, fact 27).
 case "$environment" in
   staging) health_url="https://api-staging-35e97a35.up.railway.app/api/health/" ;;
-  production) fail "Production has no domain yet; add its health URL here when it is set up." ;;
+  production) health_url="https://api-production-b56116b0.up.railway.app/api/health/" ;;
   *) fail "Unknown environment '$environment'; expected staging or production." ;;
 esac
 [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] ||
@@ -86,14 +86,15 @@ deadline=$((SECONDS + wait_seconds))
 echo "Waiting up to ${wait_seconds}s for Railway to run $ACCRUBOOK_IMAGE in $environment."
 
 while :; do
-  # The newest deployment comes first. A missing field prints "none": a failed build records
-  # no image digest, so it never matches and the loop keeps waiting.
+  # The newest deployment comes first. A missing field prints "none". A deployment that failed
+  # before it ran, for example in the pre-deploy, records the image reference but no digest
+  # (ADR 0007, fact 43), so either field identifies it and a failed migration fails fast.
   latest="$(railway deployment list --service api --environment "$environment" --limit 1 --json |
-    jq -r '(.[0] // {}) | [.id // "none", .status // "none", .meta.imageDigest // "none"] | join(" ")')" ||
+    jq -r '(.[0] // {}) | [.id // "none", .status // "none", .meta.imageDigest // "none", .meta.image // "none"] | join(" ")')" ||
     fail "Could not read the deployments of api in $environment."
-  read -r deployment_id status running_digest <<<"$latest"
+  read -r deployment_id status running_digest running_image <<<"$latest"
 
-  if [ "$running_digest" = "$digest" ]; then
+  if [ "$running_digest" = "$digest" ] || [ "$running_image" = "$ACCRUBOOK_IMAGE" ]; then
     case "$status" in
       SUCCESS | SLEEPING)
         echo "Deployment $deployment_id runs $digest ($status)."
