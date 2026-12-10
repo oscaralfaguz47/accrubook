@@ -8,7 +8,7 @@ from pathlib import Path
 
 import dj_database_url
 
-from config.env import env_bool, env_list, env_str
+from config.env import env_bool, env_list, env_origin_patterns, env_str
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -221,4 +221,7 @@ API_DOCS_ENABLED = env_bool("DJANGO_API_DOCS_ENABLED", default=False)
 # Browsers block cross-origin calls unless the API allows the caller's origin.
 # Secure by default: no origins allowed unless listed in the environment.
 CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS")
+# Preview deployments get one hostname each, so staging also allows a pattern anchored to its
+# own preview hostnames. Production sets none: it allows its exact origin only (ADR 0007).
+CORS_ALLOWED_ORIGIN_REGEXES = env_origin_patterns("CORS_ALLOWED_ORIGIN_REGEXES")
 CORS_URLS_REGEX = r"^/api/.*$"

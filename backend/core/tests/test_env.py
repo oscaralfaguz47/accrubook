@@ -2,7 +2,7 @@
 
 import pytest
 
-from config.env import env_bool, env_positive_int
+from config.env import env_bool, env_origin_patterns, env_positive_int
 
 NAME = "ACCRUBOOK_TEST_FLAG"
 
@@ -56,3 +56,33 @@ def test_invalid_positive_int_fails_fast(monkeypatch, value):
 
     with pytest.raises(RuntimeError, match=NAME):
         env_positive_int(NAME)
+
+
+def test_origin_patterns_unset_is_empty(monkeypatch):
+    monkeypatch.delenv(NAME, raising=False)
+
+    assert env_origin_patterns(NAME) == []
+
+
+def test_origin_patterns_are_space_separated(monkeypatch):
+    first = r"^https://[a-z0-9-]+\.app\.example$"
+    second = r"^https://[a-z]{1,3}\.other\.example$"
+    monkeypatch.setenv(NAME, f" {first}  {second} ")
+
+    assert env_origin_patterns(NAME) == [first, second]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        r"https://[a-z0-9-]+\.app\.example$",  # no ^: matches anywhere in the origin
+        r"^https://[a-z0-9-]+\.app\.example",  # no $: allows a look-alike suffix
+        r"^http://[a-z0-9-]+\.app\.example$",  # plain HTTP
+        r"^https://[a-z0-9-+\.app\.example$",  # does not compile
+    ],
+)
+def test_invalid_origin_pattern_fails_fast(monkeypatch, value):
+    monkeypatch.setenv(NAME, value)
+
+    with pytest.raises(RuntimeError, match=NAME):
+        env_origin_patterns(NAME)
