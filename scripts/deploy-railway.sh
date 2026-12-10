@@ -86,14 +86,15 @@ deadline=$((SECONDS + wait_seconds))
 echo "Waiting up to ${wait_seconds}s for Railway to run $ACCRUBOOK_IMAGE in $environment."
 
 while :; do
-  # The newest deployment comes first. A missing field prints "none": a failed build records
-  # no image digest, so it never matches and the loop keeps waiting.
+  # The newest deployment comes first. A missing field prints "none". A deployment that failed
+  # before it ran, for example in the pre-deploy, records the image reference but no digest
+  # (ADR 0007, fact 43), so either field identifies it and a failed migration fails fast.
   latest="$(railway deployment list --service api --environment "$environment" --limit 1 --json |
-    jq -r '(.[0] // {}) | [.id // "none", .status // "none", .meta.imageDigest // "none"] | join(" ")')" ||
+    jq -r '(.[0] // {}) | [.id // "none", .status // "none", .meta.imageDigest // "none", .meta.image // "none"] | join(" ")')" ||
     fail "Could not read the deployments of api in $environment."
-  read -r deployment_id status running_digest <<<"$latest"
+  read -r deployment_id status running_digest running_image <<<"$latest"
 
-  if [ "$running_digest" = "$digest" ]; then
+  if [ "$running_digest" = "$digest" ] || [ "$running_image" = "$ACCRUBOOK_IMAGE" ]; then
     case "$status" in
       SUCCESS | SLEEPING)
         echo "Deployment $deployment_id runs $digest ($status)."
