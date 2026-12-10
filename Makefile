@@ -7,7 +7,7 @@ OPENAPI_TOOL := npm --prefix frontend/tools/openapi-typescript
 INFRA_RAILWAY := npm --prefix infra/railway
 PRE_COMMIT := uv run --project backend --frozen pre-commit
 
-.PHONY: help setup hooks precommit up down restart logs ps migrate makemigrations schema api-types superuser shell test lint format check image smoke-image frontend-install frontend-dev frontend-check frontend-test infra-install infra-check railway-cli deploy
+.PHONY: help setup hooks precommit up down restart logs ps migrate makemigrations schema api-types superuser shell test lint format check image smoke-image frontend-install frontend-dev frontend-check frontend-test frontend-build spa-files infra-install infra-check railway-cli deploy
 
 
 help: ## Show available commands
@@ -112,6 +112,12 @@ frontend-check: ## Check API types are up to date, then lint, format and type ch
 
 frontend-test: ## Run the frontend test suite (Vitest)
 	$(FRONTEND) test
+
+frontend-build: ## Build the SPA into frontend/dist (the same files for every environment)
+	$(FRONTEND) run build
+
+spa-files: ## Add config.json and _headers for one API to a build (SPA_DIR, API_BASE_URL)
+	node frontend/deploy/writeDeployFiles.ts "$(SPA_DIR)" "$(API_BASE_URL)"
 
 # --- Infrastructure ---------------------------------------------------------
 

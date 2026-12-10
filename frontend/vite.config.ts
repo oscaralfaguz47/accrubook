@@ -29,7 +29,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     // Only our own code; never `tools/` or anything under node_modules.
-    include: ['src/**/*.test.{ts,tsx}'],
+    include: ['src/**/*.test.{ts,tsx}', 'deploy/**/*.test.ts'],
     setupFiles: ['./src/test/setup.ts'],
   },
 })
