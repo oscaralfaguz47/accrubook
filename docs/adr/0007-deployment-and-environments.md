@@ -4,7 +4,8 @@
 - **Date:** 2026-11-26
 - **Amended:** 2026-11-27 (step 5h: image registry, region check, uptime); 2026-12-02 (step 5i:
   Neon connections, TLS, owner role); 2026-12-03 (step 5j: Railway configuration, pre-deploy,
-  health check, access log; then the first apply to staging, with its evidence)
+  health check, access log; then the first apply to staging, with its evidence); 2026-12-10
+  (PR B: the deploy script and the `deploy staging` job, with their evidence)
 - **Related:** ADR 0002 (hosting), ADR 0003 (sync Django), ADR 0005 (frontend, isolated tools),
   ADR 0006 (CI and quality gates)
 - **Spike:** Railway project `accrubook-spike`, deleted after the spike
@@ -130,6 +131,34 @@ from a deployment record, Railway's logs or a request:
     reported "Installed version: v5.77.1 (active on next command)" while the binary on disk was
     byte-identical to the 5.75.0 release asset. The binary's SHA-256 is the check.
 
+PR B (the deploy script and the `deploy staging` job) added five more, checked on 2026-12-10 with
+CLI 5.75.0 and SDK 3.17.0:
+
+38. **The CLI refuses a project token for another environment.** With the staging project token,
+    `railway config plan --environment staging --detailed-exit-code` printed "Your Railway
+    configuration is already up to date" and exited 0. The same command with `--environment
+    production` printed "This token is scoped to staging; it cannot target production." and
+    exited 1, before evaluating `railway.ts` (negative control). The message is built into the CLI
+    binary, so this proves a client-side refusal. Whether Railway's API refuses a direct request
+    with that token is not verified yet.
+39. **The SDK finds the CLI through `$_`.** Before evaluating `railway.ts`, SDK 3.17.0 runs
+    `$_ --version` and requires CLI 5.42.1 or newer. bash sets `$_` to the program it starts, so
+    `env -u NAME railway …` makes the SDK read the version of `env` and fail with "requires Railway
+    CLI 5.42.1 or newer". Run `railway` directly; to drop a variable, `unset` it in a subshell.
+40. **A healthy service that sleeps reports `SLEEPING`.** Staging deployment `38e404c6` runs
+    `sha256:336c6e35826dcd3f3f2461823433339b466ed1475b3cbd6d87552877b619612f` with status
+    `SLEEPING`; Railway also reports statuses its docs do not list (`INITIALIZING`). The deploy
+    script accepts `SUCCESS` or `SLEEPING` for the expected digest, fails on `FAILED`, `CRASHED`,
+    `REMOVED` or `SKIPPED`, and keeps waiting on anything else.
+41. **What staging runs is what CI built on `main`.** `gh attestation verify` with the deploy
+    script's flags passed for that digest: built by `.github/workflows/ci.yml` on
+    `refs/heads/main` from commit `965b988c3661d57d48c68826cc50cff6c9cfe2a2`, on a GitHub-hosted
+    runner.
+42. **A GitHub environment's branch policy stops a job before any step runs.** The `staging`
+    environment allows the `main` branch only. A throwaway pull request (#38) that ran
+    `deploy staging` got a failed job with zero steps (run 48404032627), so `RAILWAY_TOKEN` never
+    reached it.
+
 ## Decision
 
 ### Two environments: staging and production
@@ -170,7 +199,8 @@ from a deployment record, Railway's logs or a request:
    Container Registry, tagged with the full commit SHA and labeled with its source and revision.
    It records the registry digest and signs a build provenance attestation for it. Pull requests
    run the same build and smoke test without pushing.
-3. CI deploys that image to staging automatically.
+3. CI deploys that image to staging automatically: the `deploy staging` job runs `make deploy`
+   (see "Deploy script").
 4. A `production` GitHub environment with a required reviewer gates the production job, which
    deploys **the same image digest**. Nothing is rebuilt for production.
 
@@ -186,9 +216,12 @@ Rollback means deploying a previous digest. This is only safe because of the nex
 - Deploys reference the digest, never a tag. There is no moving tag such as `latest` or `main`:
   Railway watches image tags and offers (or, with automatic updates, applies) a redeploy when
   a tag's digest changes.
-- Before promoting a digest, CI verifies its attestation with
-  `gh attestation verify --source-ref refs/heads/main`, so an image built from a pull request
-  cannot reach production.
+- Before deploying a digest anywhere, the deploy script verifies its attestation with
+  `gh attestation verify --source-ref refs/heads/main --source-digest <commit>
+  --signer-workflow oscaralfaguz47/accrubook/.github/workflows/ci.yml
+  --deny-self-hosted-runners`. An image built from a pull request, from another commit, by
+  another workflow or on a self-hosted runner is refused before Railway is contacted. The
+  repository, image and workflow are fixed in the script, never read from the environment.
 - If the repository becomes private: publish to a new private package, give Railway (Pro) a
   read-only token, and delete the public package.
 
@@ -262,6 +295,28 @@ Rollback means deploying a previous digest. This is only safe because of the nex
   `X-Forwarded-Proto` (fact 30), so a 301 would fail every deploy. It sets no cookies and returns
   no private data. Public clients still get HTTPS, because Railway's edge redirects plain HTTP
   (fact 31).
+
+### Deploy script
+
+- `scripts/deploy-railway.sh <environment> <digest> <commit>` (`make deploy`) is the only way an
+  image reaches Railway, from CI or from a laptop. In order, it:
+  1. refuses an unknown environment, a malformed digest or commit, a missing `RAILWAY_TOKEN` and
+     any `RAILWAY_API_TOKEN` (an account or workspace token reaches every environment);
+  2. verifies the attestation (see "Image registry");
+  3. runs `railway config plan --detailed-exit-code` and applies only when it reports changes,
+     never with `--confirm-destructive`, so a plan that removes a service or variable stops for a
+     person;
+  4. waits until the newest deployment of `api` runs that digest (fact 40);
+  5. checks `/api/health/` on the environment's public domain over HTTPS, retrying because a
+     sleeping service may answer 502 first (fact 24).
+- Each environment's health URL is fixed in the script, because `railway config` does not manage
+  domains (fact 27). Production is refused until it has a domain.
+- The Railway CLI is installed with `scripts/install-railway-cli.sh` (`make railway-cli`): release
+  5.75.0 for Linux x86_64, checked against its SHA-256 and its reported version before it is
+  installed. Any failed check installs nothing.
+- In CI, only the `deploy staging` job runs it, on `main`, in the GitHub environment `staging`. That
+  environment allows the `main` branch only (fact 42) and holds the staging project token as
+  `RAILWAY_TOKEN`.
 
 ### Application server
 
@@ -345,11 +400,19 @@ Rollback means deploying a previous digest. This is only safe because of the nex
 ## To verify before implementation
 
 - [x] Railway CLI plans `railway.ts` with the SDK installed in `infra/railway/` (spike, fact 10).
-- [ ] `railway config apply` runs from CI with a project token scoped to one environment.
+- [x] A project token scoped to one environment plans that environment, and the CLI refuses it for
+      another one (fact 38).
+- [ ] Railway's API refuses a project token for another environment (direct request; step 5k).
+- [ ] `deploy staging` applies from CI on `main` with the staging project token (first run on
+      `main`).
 - [x] A prebuilt image is promoted to a second environment without a rebuild (spike, fact 7).
 - [x] CI pushes the tested image to GHCR, tagged with the commit SHA, and records its digest;
       the registry serves that digest to anonymous clients (PR #23).
-- [ ] CI sets the image per environment, by digest.
+- [x] Railway runs an image set by digest in one environment, and that digest is attested on
+      `main` (facts 40 and 41).
+- [ ] CI sets the image by digest on `main` (first run of `deploy staging`).
+- [ ] Whether `gh attestation verify` in CI needs `attestations: read` on a public repository (the
+      job grants it; first run of `deploy staging`).
 - [x] Railway accepts an image reference by digest (`image@sha256:…`); the deployment record
       shows the resolved digest (fact 34).
 - [ ] How CI reads a service's region from the deployment record (#17; manual for go-live).

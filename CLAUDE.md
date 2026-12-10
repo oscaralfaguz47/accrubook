@@ -23,6 +23,8 @@ lists every target.
 - `make setup`, `make up`, `make down`, `make restart`, `make logs`
 - `make check`: everything CI runs (backend lint + tests, frontend check + tests, infra type check)
 - `make infra-install`, `make infra-check`: install `infra/railway/` from its lockfile, type-check it
+- `make railway-cli`: install the pinned Railway CLI (SHA-256 checked); `make deploy`: deploy a
+  CI-attested image to one Railway environment (`DEPLOY_ENV`, `IMAGE_DIGEST`, `REVISION`)
 - `make image`: build the production image; `make smoke-image`: run it against a throwaway
   PostgreSQL and check `/api/health/` and its revision label
 - `make format`: auto-fix lint and formatting (backend + frontend)
@@ -113,7 +115,11 @@ is bind-mounted at `/app`. The frontend runs on the host with Node 26 (`frontend
   `main`, with the same Docker Compose stack used locally. Then pull requests build and smoke-test
   the production image (`production image`). On `main`, `publish image` does the same, pushes that
   image to GHCR tagged with the commit SHA, records its digest and attests its provenance
-  (ADR 0007). Only `publish image` has `packages: write`.
+  (ADR 0007). Only `publish image` has `packages: write`. Then `deploy staging` deploys that
+  digest to Railway staging with `make deploy`: verify the attestation, plan and apply, wait for
+  the digest, check `/api/health/` on the public domain. It is the only job in the GitHub
+  environment `staging` (branch policy: `main` only), which holds `RAILWAY_TOKEN`, a project token
+  scoped to staging.
 - GitHub Actions and pre-commit hook repositories are pinned to full commit SHAs with a
   `# vX.Y.Z` comment. Dependabot proposes updates weekly with a 7-day cooldown; deliberate upgrades
   (Python minor and major, Django and PostgreSQL major, `@types/node` major, TypeScript major in

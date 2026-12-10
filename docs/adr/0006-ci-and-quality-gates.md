@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-25
 - **Amended:** 2026-11-25 (uv version policy, noreply commit email), 2026-12-02 (uv floor follows
-  Dependabot), 2026-12-03 (infra/railway); see "Amendments"
+  Dependabot), 2026-12-03 (infra/railway), 2026-12-10 (deploy staging); see "Amendments"
 - **Related:** ADR 0005 (frontend stack, TypeScript 5 in the isolated tool)
 
 ## Context
@@ -121,3 +121,13 @@ public. Before that change, the full git history was checked for committed secre
   `railway.ts`. CI therefore fails when its lockfile is out of sync with `package.json` or the file
   has a type error, before any plan or deploy reads it. The first commit of that folder had a
   mismatched lockfile, and CI did not notice because nothing installed it.
+- **2026-12-10, deploy staging.** A fourth job, `deploy staging`, runs after `publish image` on
+  pushes to `main` only and deploys the digest that job pushed with `make deploy` (ADR 0007,
+  "Deploy script"). It is the only job in the GitHub environment `staging`, whose branch policy
+  allows `main` only and which holds the Railway project token as its only secret. A throwaway pull
+  request that ran the job was refused before any step ran (ADR 0007, fact 42). The job's
+  permissions are `contents: read` and `attestations: read`, nothing else. Deploys share the
+  concurrency group `deploy-staging` with `cancel-in-progress: false`: a running deploy is never
+  cancelled halfway, and a waiting one is replaced by a newer one. It is not a required check,
+  because it runs only after the merge; a red `deploy staging` on `main` means staging still runs
+  the previous image.
