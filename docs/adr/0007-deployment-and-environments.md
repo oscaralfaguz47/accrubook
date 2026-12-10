@@ -160,7 +160,7 @@ CLI 5.75.0 and SDK 3.17.0:
     `deploy staging` got a failed job with zero steps (run 48404032627), so `RAILWAY_TOKEN` never
     reached it.
 
-Step 5k (production) added five more, checked on 2026-12-10 with CLI 5.75.0 and SDK 3.20.1:
+Step 5k (production) added six more, checked on 2026-12-10 with CLI 5.75.0 and SDK 3.20.1:
 
 43. **A deployment that fails before it runs records no digest.** The first production deployment
     (`4171c197`) failed in the pre-deploy ("DATABASE_DIRECT_URL is required"), as planned. Its
@@ -184,6 +184,12 @@ Step 5k (production) added five more, checked on 2026-12-10 with CLI 5.75.0 and 
     `bb7dd4670c9ff5a10b9cf522c530f41dde837495`). On its public domain, `/api/health/` reports the
     database ok, `/api/docs/` and `/api/schema/` return 404 (200 on staging), and plain HTTP gets a
     301 to HTTPS.
+48. **Railway's API refuses a project token for another environment** (completes fact 38). Sent
+    straight to `https://backboard.railway.com/graphql/v2` with the `Project-Access-Token` header,
+    the staging token's `projectToken` query returned the staging environment, and
+    `environment(id:)` returned it by name (control). The same query for the production
+    environment returned "Not Authorized" with `data: null`. Only reads were tried: a write to
+    production was not attempted on purpose.
 
 ## Decision
 
@@ -442,7 +448,7 @@ Rollback means deploying a previous digest. This is only safe because of the nex
 - [x] Railway CLI plans `railway.ts` with the SDK installed in `infra/railway/` (spike, fact 10).
 - [x] A project token scoped to one environment plans that environment, and the CLI refuses it for
       another one (fact 38).
-- [ ] Railway's API refuses a project token for another environment (direct request; step 5k).
+- [x] Railway's API refuses a project token for another environment (a direct read; fact 48).
 - [x] `deploy staging` applies from CI on `main` with the staging project token (run
       48602894051).
 - [x] A prebuilt image is promoted to a second environment without a rebuild (spike, fact 7).
