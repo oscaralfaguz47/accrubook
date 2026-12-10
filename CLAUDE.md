@@ -144,5 +144,5 @@ is bind-mounted at `/app`. The frontend runs on the host with Node 26 (`frontend
 - Conventional Commits: one logical change per commit, one subject line.
 - The Definition of Done lives in `CONTRIBUTING.md`. Significant decisions get an ADR in
   `docs/adr/`. The README roadmap is updated in the pull request that completes a step.
-- Never commit secrets or `.env` files. `.env.example` and `frontend/.env.development` are committed
+- Never commit secrets or `.env` files. `.env.example` and `frontend/config.development.json` are committed
   on purpose and contain no secrets.

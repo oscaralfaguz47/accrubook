@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
 
-import { apiClient } from '../../api/client'
+import type { ApiClient } from '../../api/client'
 import { unwrap } from '../../api/unwrap'
 
 /** ISO 4217 currencies are reference data: they almost never change. */
@@ -12,10 +12,11 @@ export const currencyKeys = {
   list: () => [...currencyKeys.all, 'list'] as const,
 }
 
-export function currencyListQuery() {
+// The client is not part of the key: the app has exactly one, created at startup.
+export function currencyListQuery(client: ApiClient) {
   return queryOptions({
     queryKey: currencyKeys.list(),
-    queryFn: async ({ signal }) => unwrap(await apiClient.GET('/api/v1/currencies/', { signal })),
+    queryFn: async ({ signal }) => unwrap(await client.GET('/api/v1/currencies/', { signal })),
     staleTime: ONE_HOUR_MS,
   })
 }

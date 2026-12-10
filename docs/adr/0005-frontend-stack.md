@@ -2,7 +2,8 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-24
-- **Related:** ADR 0004 (API conventions)
+- **Amended:** 2026-12-10 (runtime config.json instead of `VITE_API_BASE_URL`, ADR 0007)
+- **Related:** ADR 0004 (API conventions), ADR 0007 (deployment)
 
 ## Context
 
@@ -58,11 +59,17 @@ this ADR.
 
 ### HTTP client and errors
 
-- One typed client: `apiClient = createClient<paths>(...)` from `openapi-fetch`.
-  It resolves `fetch` on every call (`fetch: (request) => globalThis.fetch(request)`), because
-  `openapi-fetch` otherwise keeps the `fetch` it saw at import time, and anything that replaces
-  `globalThis.fetch` later (MSW in tests) would be bypassed.
-- `VITE_API_BASE_URL` is validated at startup (`loadConfig`, fail fast, http/https only).
+- One typed client per app, built by `createApiClient(baseUrl)` with `openapi-fetch` and
+  handed to components through `ApiClientContext` (`useApiClient()`); query builders take it as
+  a parameter. It resolves `fetch` on every call (`fetch: (request) => globalThis.fetch(request)`),
+  because `openapi-fetch` otherwise keeps the `fetch` it saw at creation time, and anything that
+  replaces `globalThis.fetch` later (MSW in tests) would be bypassed.
+- The API URL comes from `/config.json` at runtime, not from a `VITE_*` variable: Vite bakes
+  those into the bundle, so each environment would need its own build, and ADR 0007 promotes
+  one build. `startApp` (`bootstrap.tsx`) fetches it with `cache: 'no-store'`, validates it
+  (`parseConfig`: a JSON object, `apiBaseUrl` an absolute http/https URL), and only then renders
+  the app; otherwise it shows why the app cannot start (`role="alert"`). The build contains no
+  config.json; in development Vite serves `config.development.json` as `/config.json`.
 - `unwrap()` turns a non-2xx response into an `ApiError` that carries the RFC 9457 Problem
   Details body, validated at runtime (`toProblemDetails`). A network failure stays a `TypeError`.
 - `toErrorView()` maps errors to what the UI shows: API errors show `detail` and `code`,

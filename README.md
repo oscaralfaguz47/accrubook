@@ -197,8 +197,10 @@ make frontend-dev       # http://localhost:5173
 The backend must be running, and `CORS_ALLOWED_ORIGINS` in your `.env` must include
 `http://localhost:5173` (see `.env.example`).
 
-`frontend/.env.development` is committed and sets `VITE_API_BASE_URL=http://localhost:8000`.
-The app refuses to start if that variable is missing or is not an http/https URL.
+The app reads its API URL at runtime from `/config.json`, so one build serves every environment
+(ADR 0007). In development, Vite serves the committed `frontend/config.development.json` there
+(`http://localhost:8000`); each deploy writes its own. The app refuses to start, with a message
+on the page, if the file is missing or its `apiBaseUrl` is not an http/https URL.
 
 ### Checks and tests
 
@@ -228,8 +230,9 @@ frontend/src/
 ├── features/      # one folder per feature (queries, components, tests)
 │   └── currencies/
 ├── test/          # test setup, MSW server and handlers, render helper
-├── config.ts      # validated environment config
-└── main.tsx       # entry point (QueryClientProvider)
+├── config.ts      # loads and validates /config.json (runtime config)
+├── bootstrap.tsx  # startup: config, API client, query client, then the app
+└── main.tsx       # entry point
 ```
 
 ### Troubleshooting
