@@ -41,7 +41,7 @@ is bind-mounted at `/app`. The frontend runs on the host with Node 26 (`frontend
   `uv.lock` committed), Ruff, pytest + pytest-django, gunicorn.
 - Frontend: Node 26, npm (`package-lock.json` committed), Vite 8, React 19, TypeScript 7
   (`strict`, `noUncheckedIndexedAccess`), TanStack Query 5, openapi-fetch, oxlint,
-  Prettier 3.10.1 (exact), Vitest, Testing Library, MSW 3.
+  Prettier (exact version, pinned in `frontend/package.json`), Vitest, Testing Library, MSW 3.
 - Infra: Railway IaC SDK (`railway`, exact version), checked with TypeScript 7 and Node 26 types;
   Railway CLI 5.75.0 from its GitHub release, never the npm package (its install script downloads
   the binary unchecked).
@@ -120,6 +120,9 @@ is bind-mounted at `/app`. The frontend runs on the host with Node 26 (`frontend
   the digest, check `/api/health/` on the public domain. It is the only job in the GitHub
   environment `staging` (branch policy: `main` only), which holds `RAILWAY_TOKEN`, a project token
   scoped to staging.
+- After staging, `deploy production` deploys the same digest in the GitHub environment
+  `production` (branch policy: `main` only, a required reviewer, no admin bypass); its
+  `RAILWAY_TOKEN` is scoped to production and exists only in GitHub.
 - GitHub Actions and pre-commit hook repositories are pinned to full commit SHAs with a
   `# vX.Y.Z` comment. Dependabot proposes updates weekly with a 7-day cooldown; deliberate upgrades
   (Python minor and major, Django and PostgreSQL major, `@types/node` major, TypeScript major in

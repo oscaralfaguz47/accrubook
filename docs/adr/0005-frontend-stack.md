@@ -29,7 +29,7 @@ Two facts shaped the decisions below:
 | Build / dev server | Vite 8, React 19                                                                                                                                |
 | Language           | TypeScript 7 with `strict` and `noUncheckedIndexedAccess`                                                                                       |
 | Lint               | oxlint (`correctness` as errors; `react`, `jsx-a11y` plugins; `rules-of-hooks`, `exhaustive-deps`, `only-export-components`; `--deny-warnings`) |
-| Format             | Prettier 3.10.1, exact version                                                                                                                  |
+| Format             | Prettier, exact version pinned in `frontend/package.json`                                                                                       |
 | Package manager    | npm with a committed `package-lock.json`; `npm ci` in setup and CI                                                                              |
 
 The frontend runs directly in WSL, not in Docker (fast HMR; production is static files).
