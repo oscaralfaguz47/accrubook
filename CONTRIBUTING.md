@@ -41,10 +41,11 @@
 | CI, `production image` job | Build the production image and smoke-test it (`make image`, `make smoke-image`) | Every pull request |
 | CI, `publish image` job | The same build and smoke test, then push to GHCR, record the digest and attest provenance | Every push to `main` |
 | CI, `deploy staging` job | `make deploy` with that digest: verify the attestation, plan and apply on Railway, wait for the digest, check `/api/health/` | Every push to `main`, after `publish image` |
+| CI, `deploy production` job | The same `make deploy`, same digest, on Railway production | Every push to `main`, after `deploy staging`, once a reviewer approves |
 
-`deploy staging` is not a required check: it runs after the merge. If it fails, staging keeps
-running the previous image; read the job log, fix the cause in a new pull request, and the next
-merge deploys again.
+`deploy staging` and `deploy production` are not required checks: they run after the merge. If
+one fails, that environment keeps running the previous image; read the job log, fix the cause in a
+new pull request, and the next merge deploys again.
 
 Don't use `git commit --no-verify` to get past a failing hook. CI runs the same hooks, and the
 pull request can't be merged until they pass. To run every hook on all files locally:
@@ -147,6 +148,25 @@ cut -d= -f2- ~/.config/accrubook/neon-staging-direct.env | tr -d '\n' \
 
 For production, use `--environment production` and the `neon-prod-*` files.
 
+## Deploying to production
+
+Every push to `main` that reaches a healthy staging stops at `deploy production`, waiting for a
+reviewer of the GitHub environment `production` (ADR 0007). Before approving, check:
+
+1. `deploy staging` in the same run is green: it deployed this digest and `/api/health/` answered.
+2. Dependency updates merged since the last production deploy are at least 7 days old (the same
+   cooldown Dependabot uses), or you have checked their advisories.
+3. Migrations in the change are backward compatible (expand/contract), so the previous version
+   keeps working while the new one starts.
+
+Then, in the workflow run: **Review deployments** → `production` → **Approve and deploy**, or
+**Reject** to keep production on its current image. A rejected run is not retried; the next merge
+asks again.
+
+**Rollback:** revert the change on `main` with a pull request. The revert is a new image that goes
+through CI, staging and approval like any other change. Never fix production by hand in Railway:
+the next deploy would undo it, and nothing would record it.
+
 ## Railway deploy tokens
 
 CI deploys with a Railway **project token** scoped to one environment, stored as `RAILWAY_TOKEN` in
@@ -155,8 +175,10 @@ workspace token (`RAILWAY_API_TOKEN`), because those reach every environment.
 
 - One token per user: the CI token lives only in the GitHub environment. Local checks use a
   separate token, kept in `~/.config/accrubook/railway-staging-token` (`chmod 600`). Name tokens
-  in Railway after who uses them and where, for example `ci-deploy-staging` and
-  `local-<name>-staging`, so you know which one to revoke.
+  in Railway after who uses them and where, for example `ci-deploy-staging`,
+  `ci-deploy-production` and `local-<name>-staging`, so you know which one to revoke.
+- There is no local production token. `ci-deploy-production` exists only in GitHub; work that needs
+  production by hand, such as its one-time setup, uses your personal `railway login`.
 - Pass a token from its file, so it never appears on a command line or in the shell history:
   `RAILWAY_TOKEN="$(tr -d '\n' < ~/.config/accrubook/railway-staging-token)" railway …`.
 
@@ -165,9 +187,10 @@ workspace token (`RAILWAY_API_TOKEN`), because those reach every environment.
 1. In Railway, create a new project token for the project `accrubook` and the environment,
    named like the old one.
 2. Replace the GitHub secret, typing the value at the hidden prompt:
-   `gh secret set RAILWAY_TOKEN --env staging --repo oscaralfaguz47/accrubook`.
-3. Re-run the latest `deploy staging` job on `main`. It must pass: the attestation, the plan
-   ("already up to date") and the health check all run with the new token.
+   `gh secret set RAILWAY_TOKEN --env <environment> --repo oscaralfaguz47/accrubook`.
+3. Re-run the latest deploy job of that environment on `main` (`deploy production` asks for
+   approval again). It must pass: the attestation, the plan ("already up to date") and the health
+   check all run with the new token.
 4. Only then revoke the old token in Railway. Until step 3 passes, the old one still works, so a
    wrong new token never leaves CI without a way to deploy.
 

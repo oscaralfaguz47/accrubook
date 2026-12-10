@@ -3,7 +3,8 @@
 - **Status:** Accepted
 - **Date:** 2026-11-25
 - **Amended:** 2026-11-25 (uv version policy, noreply commit email), 2026-12-02 (uv floor follows
-  Dependabot), 2026-12-03 (infra/railway), 2026-12-10 (deploy staging); see "Amendments"
+  Dependabot), 2026-12-03 (infra/railway), 2026-12-10 (deploy staging, deploy production); see
+  "Amendments"
 - **Related:** ADR 0005 (frontend stack, TypeScript 5 in the isolated tool)
 
 ## Context
@@ -131,3 +132,11 @@ public. Before that change, the full git history was checked for committed secre
   cancelled halfway, and a waiting one is replaced by a newer one. It is not a required check,
   because it runs only after the merge; a red `deploy staging` on `main` means staging still runs
   the previous image.
+- **2026-12-10, deploy production.** A fifth job, `deploy production`, runs after `deploy staging`
+  succeeds, on pushes to `main` only, and deploys the same digest with `make deploy` (ADR 0007).
+  It is the only job in the GitHub environment `production`, which allows `main` only, waits for
+  a required reviewer and has no admin bypass (ADR 0007, fact 45). Permissions and concurrency
+  follow `deploy staging`, with its own group `deploy-production`. A pull request never reaches
+  it: the job is skipped there, and a throwaway pull request that used the environment directly
+  was refused with zero steps. It is not a required check either: a rejected or failed
+  `deploy production` leaves production on the previous image.
