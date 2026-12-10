@@ -1,0 +1,46 @@
+# Throwaway negative controls for step 5k. Never merge: this branch is deleted afterwards.
+name: probes
+
+on: pull_request
+
+permissions: {}
+
+env:
+  IMAGE: oci://ghcr.io/oscaralfaguz47/accrubook/backend@sha256:ddc808db693bb64cdbc17e2e932b8acd133a2a7b1b0d80c3e9d97185595dcc2b
+  COMMIT: bb7dd4670c9ff5a10b9cf522c530f41dde837495
+
+jobs:
+  # The production environment must refuse a pull request before any step runs.
+  production-from-pr:
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - run: echo "This step must never run."
+
+  # The pair: the same verify with and without attestations: read.
+  attestation-contents-only:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh attestation verify "$IMAGE" --repo oscaralfaguz47/accrubook
+          --source-ref refs/heads/main --source-digest "$COMMIT"
+          --signer-workflow oscaralfaguz47/accrubook/.github/workflows/ci.yml
+          --deny-self-hosted-runners >/dev/null
+
+  attestation-with-read:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh attestation verify "$IMAGE" --repo oscaralfaguz47/accrubook
+          --source-ref refs/heads/main --source-digest "$COMMIT"
+          --signer-workflow oscaralfaguz47/accrubook/.github/workflows/ci.yml
+          --deny-self-hosted-runners >/dev/null
