@@ -188,9 +188,27 @@ workspace token (`RAILWAY_API_TOKEN`), because those reach every environment.
   in Railway after who uses them and where, for example `ci-deploy-staging`,
   `ci-deploy-production` and `local-<name>-staging`, so you know which one to revoke.
 - There is no local production token. `ci-deploy-production` exists only in GitHub; work that needs
-  production by hand, such as its one-time setup, uses your personal `railway login`.
+  production by hand, such as its one-time setup, uses your personal `railway login`. Run
+  `railway logout` as soon as that work is done: it deletes the session the CLI saved on your
+  machine, so the only Railway credential left on disk is your staging token. It does not call
+  Railway to revoke the session.
 - Pass a token from its file, so it never appears on a command line or in the shell history:
   `RAILWAY_TOKEN="$(tr -d '\n' < ~/.config/accrubook/railway-staging-token)" railway …`.
+
+**Your local staging token** (once per person, and again if it may have leaked):
+
+1. In Railway, create a project token for the project `accrubook` and the environment `staging`,
+   named `local-<name>-staging`.
+2. Save it at a hidden prompt, in a file only you can read. The shell history records the
+   command, never the token:
+   `( umask 077; IFS= read -rsp 'Token: ' t; printf '%s' "$t" > ~/.config/accrubook/railway-staging-token.new; echo )`
+3. Check that it reads staging and is refused for production (the negative control):
+   `RAILWAY_TOKEN="$(tr -d '\n' < ~/.config/accrubook/railway-staging-token.new)" railway deployment list --service api --environment staging --limit 1 --json`
+   lists the newest staging deployment; the same command with `--environment production` fails.
+4. Replace the old file:
+   `mv ~/.config/accrubook/railway-staging-token.new ~/.config/accrubook/railway-staging-token`.
+   Then revoke in Railway the token the old file held. If it was a CI token, rotate that token
+   first (below), because its value has been on disk.
 
 **Rotating the CI token** (on a schedule, or at once if it may have leaked):
 
