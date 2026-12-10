@@ -159,7 +159,8 @@ CLI 5.75.0 and SDK 3.17.0:
 42. **A GitHub environment's branch policy stops a job before any step runs.** The `staging`
     environment allows the `main` branch only. A throwaway pull request (#38) that ran
     `deploy staging` got a failed job with zero steps (run 48404032627), so `RAILWAY_TOKEN` never
-    reached it.
+    reached it. Read back from GitHub's API on 2026-12-10: `can_admins_bypass: false` and one
+    custom branch policy, `main`, so an administrator cannot skip the policy either.
 
 Step 5k (production) added six more, checked on 2026-12-10 with CLI 5.75.0 and SDK 3.20.1:
 
