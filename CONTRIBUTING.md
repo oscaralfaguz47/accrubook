@@ -15,13 +15,20 @@
 ## Tools on your machine
 
 - Docker with Compose, Node 26 (`frontend/.nvmrc`) and uv in the `required-version` range.
-- Railway CLI **5.75.0**, the version pinned for CI (ADR 0007). Install the standalone binary from
-  its [GitHub release](https://github.com/railwayapp/cli/releases/tag/v5.75.0) and compare the
+- Railway CLI **5.75.0**, the version pinned for CI (ADR 0007). On Linux x86_64 (including WSL),
+  `make railway-cli` installs it into `~/.local/bin` the same way CI does: it downloads the release,
+  checks its SHA-256 and reported version, and installs nothing if a check fails. On other
+  platforms, install the standalone binary from its
+  [GitHub release](https://github.com/railwayapp/cli/releases/tag/v5.75.0) and compare the
   archive's SHA-256 with the digest GitHub lists for it:
   `gh release view v5.75.0 -R railwayapp/cli --json assets`. Don't use the npm package
   `@railway/cli`: its install script downloads the binary without checking it. Then run
   `railway autoupdate disable`: otherwise the CLI replaces itself with the latest release, also
   without checking it. CI needs no setting, because the CLI never updates itself there.
+- Run `railway` directly, never through `env` (`env -u NAME railway …`): the Railway SDK checks
+  the CLI version through `$_` and fails with "requires Railway CLI 5.42.1 or newer" (ADR 0007,
+  fact 39). To drop a variable for one command, `unset` it in a subshell:
+  `( unset NAME; railway … )`.
 - GitHub CLI (`gh`) 2.105.0 or later, for pull requests and `gh attestation verify`.
 
 ## Quality gates
@@ -33,6 +40,11 @@
 | CI, `pre-commit` job | Every hook on all files (`make precommit`)               | Every pull request and push to `main` |
 | CI, `production image` job | Build the production image and smoke-test it (`make image`, `make smoke-image`) | Every pull request |
 | CI, `publish image` job | The same build and smoke test, then push to GHCR, record the digest and attest provenance | Every push to `main` |
+| CI, `deploy staging` job | `make deploy` with that digest: verify the attestation, plan and apply on Railway, wait for the digest, check `/api/health/` | Every push to `main`, after `publish image` |
+
+`deploy staging` is not a required check: it runs after the merge. If it fails, staging keeps
+running the previous image; read the job log, fix the cause in a new pull request, and the next
+merge deploys again.
 
 Don't use `git commit --no-verify` to get past a failing hook. CI runs the same hooks, and the
 pull request can't be merged until they pass. To run every hook on all files locally:
@@ -134,6 +146,33 @@ cut -d= -f2- ~/.config/accrubook/neon-staging-direct.env | tr -d '\n' \
   not declared with `preserve()` would be planned for deletion.
 
 For production, use `--environment production` and the `neon-prod-*` files.
+
+## Railway deploy tokens
+
+CI deploys with a Railway **project token** scoped to one environment, stored as `RAILWAY_TOKEN` in
+the GitHub environment of the same name (ADR 0007). The deploy script refuses an account or
+workspace token (`RAILWAY_API_TOKEN`), because those reach every environment.
+
+- One token per user: the CI token lives only in the GitHub environment. Local checks use a
+  separate token, kept in `~/.config/accrubook/railway-staging-token` (`chmod 600`). Name tokens
+  in Railway after who uses them and where, for example `ci-deploy-staging` and
+  `local-<name>-staging`, so you know which one to revoke.
+- Pass a token from its file, so it never appears on a command line or in the shell history:
+  `RAILWAY_TOKEN="$(tr -d '\n' < ~/.config/accrubook/railway-staging-token)" railway …`.
+
+**Rotating the CI token** (on a schedule, or at once if it may have leaked):
+
+1. In Railway, create a new project token for the project `accrubook` and the environment,
+   named like the old one.
+2. Replace the GitHub secret, typing the value at the hidden prompt:
+   `gh secret set RAILWAY_TOKEN --env staging --repo oscaralfaguz47/accrubook`.
+3. Re-run the latest `deploy staging` job on `main`. It must pass: the attestation, the plan
+   ("already up to date") and the health check all run with the new token.
+4. Only then revoke the old token in Railway. Until step 3 passes, the old one still works, so a
+   wrong new token never leaves CI without a way to deploy.
+
+If the token may have leaked, revoke the old token first and accept that deploys fail until the
+new one is in place.
 
 ## Definition of done
 
