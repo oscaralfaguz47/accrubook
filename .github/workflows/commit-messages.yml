@@ -1,0 +1,48 @@
+# Lints the text a pull request brings to main: every commit message in it, its title (the
+# merge commit and a squash commit take it) and its body. Rules and tests live in
+# scripts/commit_message_lint.py; the commit-msg hook runs the same rules locally.
+#
+# A separate workflow because it must also run when only the title or body is edited, and an
+# `edited` trigger in ci.yml would rerun the whole quality gate on every description change.
+name: Commit messages
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+# Least privilege: the job only reads the code and the event payload.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: commit messages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the code with full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # base..head needs both commits and everything between them.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Lint every commit message in the pull request
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/commit_message_lint.py commits "$BASE_SHA" "$HEAD_SHA"
+
+      # The title and body are written by whoever opens the pull request. They reach the
+      # script only through environment variables: an expression inside `run:` would be
+      # pasted into the shell script before it runs (script injection).
+      - name: Lint the pull request title and body
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: python3 scripts/commit_message_lint.py pull-request
