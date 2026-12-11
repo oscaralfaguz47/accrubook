@@ -570,10 +570,14 @@ Rollback means deploying a previous digest. This is only safe because of the nex
 - [x] GitHub environment required reviewers on a public repository with one maintainer: set up and
       read back (fact 45); the first `deploy production` on `main` waited for approval and was
       rejected (run 48645960467, fact 49).
-- [ ] The Deploy workflow deploys staging after CI succeeds on `main`, and the `staging` branch
-      policy accepts its `workflow_run` job (the merge of this change).
-- [ ] After a pull request's CI run, the Deploy workflow starts but skips every job (negative
-      control, the next pull request).
+- [x] The Deploy workflow deploys staging after CI succeeds on `main`, and the `staging` branch
+      policy accepts its `workflow_run` job (run 48661584694: `resolve image` and
+      `deploy staging` passed for commit `fd83a8a`).
+- [x] A pull request's CI run never reaches a deploy job (negative control). The PR CI run
+      48685601830 (branch `feat/spa-cloudflare-workers`) succeeded and started no Deploy run
+      at all: `branches: [main]` filters on the CI run's branch. A fork's branch named `main`
+      would pass that filter; the conditions of `resolve image` are there for that case (not
+      tested).
 - [x] The image trusts Debian's CA bundle for `verify-full`; the bundled libpq is 18.0.6
       (fact 15, PR #25).
 - [x] ~~Pages applies preview variables at build time (test build).~~ Obsolete: the SPA reads its
