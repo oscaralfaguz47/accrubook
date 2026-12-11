@@ -8,7 +8,7 @@ INFRA_RAILWAY := npm --prefix infra/railway
 INFRA_CLOUDFLARE := npm --prefix infra/cloudflare
 PRE_COMMIT := uv run --project backend --frozen pre-commit
 
-.PHONY: help setup hooks precommit up down restart logs ps migrate makemigrations schema api-types superuser shell test lint format check image smoke-image frontend-install frontend-dev frontend-check frontend-test frontend-build spa-files infra-install infra-check cloudflare-install railway-cli deploy deploy-spa
+.PHONY: help setup hooks precommit up down restart logs ps migrate makemigrations schema api-types superuser shell test lint format check image smoke-image frontend-install frontend-dev frontend-check frontend-test frontend-build spa-files infra-install infra-check guardrails-test cloudflare-install railway-cli deploy deploy-spa
 
 
 help: ## Show available commands
@@ -79,7 +79,10 @@ format: ## Auto-fix lint issues and format code (backend + frontend)
 precommit: ## Run every pre-commit hook on all files (not just staged ones)
 	$(PRE_COMMIT) run --all-files
 
-check: lint test frontend-check frontend-test infra-check ## Run everything CI runs (backend, frontend, infra)
+check: lint test frontend-check frontend-test infra-check guardrails-test ## Run everything CI runs (backend, frontend, infra, guardrails)
+
+guardrails-test: ## Test the Claude Code hook that refuses maintainer-only commands (.claude/hooks/)
+	python3 -m unittest discover --start-directory .claude/hooks --pattern 'test_*.py'
 
 # --- Production image -------------------------------------------------------
 
