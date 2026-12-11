@@ -40,15 +40,17 @@
 | CI, `pre-commit` job | Every hook on all files (`make precommit`)               | Every pull request and push to `main` |
 | CI, `production image` job | Build the production image and smoke-test it (`make image`, `make smoke-image`) | Every pull request |
 | CI, `publish image` job | The same build and smoke test, then push to GHCR, record the digest and attest provenance | Every push to `main` |
-| Deploy, `resolve image` job | Read the digest `publish image` recorded and check its shape | After CI succeeds on a push to `main` |
-| Deploy, `deploy staging` job | `make deploy` with that digest: verify the attestation, plan and apply on Railway, wait for the digest, check `/api/health/` | After `resolve image` |
-| Deploy, `deploy production` job | The same `make deploy`, same digest, on Railway production | After `deploy staging`, once a reviewer approves |
+| CI, `SPA build` job | Build the SPA once (`make frontend-build`) and upload it as `spa.tar.gz` | Every pull request and push to `main` |
+| CI, `attest SPA` job | Attest the provenance of that archive (installs and runs nothing else) | Every push to `main` |
+| Deploy, `resolve image` job | Read the digest `publish image` recorded and check its shape; keep the SPA archive for 30 days | After CI succeeds on a push to `main` |
+| Deploy, `deploy staging` job | `make deploy` with that digest: verify the attestation, plan and apply on Railway, wait for the digest, check `/api/health/`. Then `make deploy-spa`: verify the archive's attestation, deploy it to Cloudflare, check the live headers, `config.json` and CORS | After `resolve image` |
+| Deploy, `deploy production` job | The same `make deploy` and `make deploy-spa`, same digest and archive, on production | After `deploy staging`, once a reviewer approves |
 
 The deploys live in their own workflow, Deploy (`.github/workflows/deploy.yml`), which starts when
 a CI run on `main` succeeds. They run after the merge, so they are not required checks, and the
 CI badge in the README tracks code quality only: a deploy waiting for approval, rejected or failed
-never turns it red. If a deploy fails, that environment keeps running the previous image; read the
-job log, fix the cause in a new pull request, and the next merge deploys again.
+never turns it red. If a deploy fails, that environment keeps running the previous image and SPA;
+read the job log, fix the cause in a new pull request, and the next merge deploys again.
 
 Changes to `deploy.yml` take effect only once they are on `main`: GitHub starts a `workflow_run`
 workflow from the default branch's copy, so a pull request cannot run its own version.
@@ -63,8 +65,8 @@ A repository ruleset protects `main` (Settings → Rules → Rulesets → `main`
 
 - Changes arrive only through pull requests. Required approvals are 0 because the project has one
   maintainer, and GitHub doesn't let authors approve their own pull requests.
-- The `make check`, `pre-commit` and `production image` checks must pass on a branch that is up to
-  date with `main`.
+- The `make check`, `pre-commit`, `production image` and `SPA build` checks must pass on a branch
+  that is up to date with `main`.
 - Force pushes and deleting the branch are blocked. Nobody can bypass the rule, admins included.
 
 **Renaming a CI job:** the ruleset waits for a check with the job's exact `name:` in
@@ -160,7 +162,9 @@ Every push to `main` that reaches a healthy staging stops at `deploy production`
 workflow run, waiting for a reviewer of the GitHub environment `production` (ADR 0007). Before
 approving, check:
 
-1. `deploy staging` in the same run is green: it deployed this digest and `/api/health/` answered.
+1. `deploy staging` in the same run is green: it deployed this digest and `/api/health/` answered,
+   then deployed the SPA and its live checks passed. Open the staging site once: the currency list
+   loads.
 2. Dependency updates merged since the last production deploy are at least 7 days old (the same
    cooldown Dependabot uses), or you have checked their advisories.
 3. Migrations in the change are backward compatible (expand/contract), so the previous version
@@ -224,6 +228,42 @@ workspace token (`RAILWAY_API_TOKEN`), because those reach every environment.
 
 If the token may have leaked, revoke the old token first and accept that deploys fail until the
 new one is in place.
+
+## Cloudflare deploy tokens
+
+Each environment's SPA is a Worker in its own Cloudflare account, because a Workers deploy
+permission covers a whole account (ADR 0007, fact 50). CI deploys with an API token for one account,
+stored as `CLOUDFLARE_API_TOKEN` in the GitHub environment of the same name. There is no local
+Cloudflare token: the SPA is deployed only by the Deploy workflow, and the deploy script refuses a
+Global API Key (`CLOUDFLARE_API_KEY`, `CLOUDFLARE_EMAIL`).
+
+**Creating or rotating a token** (on a schedule, at expiry, or at once if it may have leaked):
+
+1. In the Cloudflare dashboard: My Profile → API Tokens → Create Token → Custom token. Name it
+   `ci-deploy-spa-<environment>`. Permission: Account → Workers Scripts → Edit, and nothing else.
+   Account resources: include that environment's account only. No IP filtering (GitHub's runners
+   change address). Set an end date about a year away.
+2. Check it at a hidden prompt: it must list Workers in its own account (`"success":true`) and be
+   refused by the other one (`"success":false`, the negative control). Replace `<own>` and
+   `<other>` with the two account IDs from `scripts/deploy-spa.sh`:
+
+   ```sh
+   ( IFS= read -rsp 'Token: ' t; echo
+     for id in <own> <other>; do
+       printf 'Authorization: Bearer %s\n' "$t" |
+         curl --silent --header @- "https://api.cloudflare.com/client/v4/accounts/$id/workers/scripts" |
+         jq -c '{account: "'"$id"'", success, errors: [.errors[]?.code]}'
+     done )
+   ```
+
+   `curl` reads the header from stdin, so the token never appears on a command line.
+3. Store it, typing the value at the hidden prompt:
+   `gh secret set CLOUDFLARE_API_TOKEN --env <environment> --repo oscaralfaguz47/accrubook`.
+4. When rotating: re-run the latest deploy job of that environment in the Deploy workflow on
+   `main`. It must pass. Only then delete the old token in Cloudflare. If the token may have
+   leaked, delete the old one first and accept that deploys fail until the new one is in place.
+
+Turn on two-factor authentication for the Cloudflare login: it owns both accounts.
 
 ## Definition of done
 

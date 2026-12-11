@@ -51,3 +51,26 @@ def env_positive_int(name: str) -> int:
 def env_list(name: str, default: str = "") -> list[str]:
     """Parse a comma-separated variable into a list, ignoring empty items."""
     return [item.strip() for item in os.environ.get(name, default).split(",") if item.strip()]
+
+
+def env_origin_patterns(name: str) -> list[str]:
+    """Parse a space-separated list of HTTPS origin patterns (regular expressions).
+
+    Spaces separate them because a pattern may contain commas (``{1,3}``). Each pattern must
+    start with ``^https://`` and end with ``$``: without both anchors, a look-alike origin such
+    as ``https://app.example.evil.test`` would match. Anything else fails fast.
+    """
+    patterns = os.environ.get(name, "").split()
+    for pattern in patterns:
+        if not (pattern.startswith("^https://") and pattern.endswith("$")):
+            raise RuntimeError(
+                f"Invalid pattern in environment variable {name}: each pattern must start "
+                f"with ^https:// and end with $, got {pattern!r}"
+            )
+        try:
+            re.compile(pattern)
+        except re.error as error:
+            raise RuntimeError(
+                f"Invalid pattern in environment variable {name}: {pattern!r} ({error})"
+            ) from error
+    return patterns

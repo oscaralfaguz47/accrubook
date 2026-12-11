@@ -1,0 +1,36 @@
+// The SPA on Cloudflare Workers Static Assets (ADR 0007). An assets-only Worker: no Worker code,
+// only the files CI built (frontend/dist), plus the config.json and _headers that
+// scripts/deploy-spa.sh adds per environment. Staging and production live in separate
+// Cloudflare accounts, so each environment's API token cannot reach the other; the account
+// comes from CLOUDFLARE_ACCOUNT_ID, set in the GitHub environment.
+//
+// Every key is set in each environment on purpose, so nothing depends on inheritance.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "send_metrics": false,
+  "env": {
+    "staging": {
+      "name": "accrubook-staging",
+      "compatibility_date": "2026-12-01",
+      "assets": {
+        "directory": "../../frontend/dist",
+        // Unknown paths get index.html, so the app's own routes work on reload.
+        "not_found_handling": "single-page-application",
+      },
+      // Served on <name>.<subdomain>.workers.dev until custom domains (step 5m).
+      "workers_dev": true,
+      // No per-version preview URLs: previews would need their own design (ADR 0007).
+      "preview_urls": false,
+    },
+    "production": {
+      "name": "accrubook",
+      "compatibility_date": "2026-12-01",
+      "assets": {
+        "directory": "../../frontend/dist",
+        "not_found_handling": "single-page-application",
+      },
+      "workers_dev": true,
+      "preview_urls": false,
+    },
+  },
+}

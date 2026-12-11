@@ -1,11 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
 
+import { useApiClient } from '../../api/apiClientContext'
 import { toErrorView } from '../../api/errorView'
 import { currencyListQuery } from './queries'
 
 export function CurrencyList() {
   // Hooks first, always, before any early return (rules of hooks).
-  const { data, error, isPending, isError, isFetching, refetch } = useQuery(currencyListQuery())
+  const client = useApiClient()
+  const { data, error, isPending, isError, isFetching, refetch } = useQuery(
+    currencyListQuery(client),
+  )
 
   if (isPending) {
     return <output>Loading currencies…</output>

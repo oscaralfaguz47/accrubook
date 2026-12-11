@@ -7,7 +7,8 @@
   health check, access log; then the first apply to staging, with its evidence); 2026-12-10
   (PR B: the deploy script and the `deploy staging` job, with their evidence); 2026-12-10 (step 5k:
   production bootstrap and the `deploy production` job, with their evidence); 2026-12-10 (deploys
-  move to the Deploy workflow, ADR 0006)
+  move to the Deploy workflow, ADR 0006); 2026-12-10 (step 5l: the SPA on Cloudflare Workers
+  static assets, with its evidence)
 - **Related:** ADR 0002 (hosting), ADR 0003 (sync Django), ADR 0005 (frontend, isolated tools),
   ADR 0006 (CI and quality gates)
 - **Spike:** Railway project `accrubook-spike`, deleted after the spike
@@ -199,6 +200,26 @@ Step 5k (production) added six more, checked on 2026-12-10 with CLI 5.75.0 and S
     same run proves the approval gate: production did not change. The API's record of that run
     has `event: push`, `head_branch: main`, `head_sha` and `head_repository`, the fields the
     Deploy workflow checks.
+
+Step 5l (the SPA) added four more, checked on 2026-12-10 with Wrangler 4.171.0:
+
+50. **A Workers deploy permission covers a whole Cloudflare account.** "Workers Scripts: Edit" is
+    an account-level permission: a token that holds it can change every Worker in the account.
+    So staging and production each get their own Cloudflare account, as they each get their own
+    Neon project.
+51. **A Cloudflare API token reaches only the account it names.** Each environment's token, with
+    "Workers Scripts: Edit" on its own account only, listed that account's Workers
+    (`success: true`) and was refused by the other account (`success: false`, error `10000`),
+    in both directions. The tokens went straight from a hidden prompt to the request headers and
+    to `gh secret set`, never to disk.
+52. **Wrangler needs no install scripts.** Of its dependencies, only `workerd`, `esbuild` and
+    `fsevents` have one. `workerd`'s script is a fallback that downloads a binary without checking
+    it (`esbuild`'s fallback checks a SHA-256). With `npm ci --ignore-scripts`, the platform
+    binaries come from the lockfile, with integrity hashes, and `wrangler deploy --dry-run` reads
+    the build. All 133 locked versions were published before the 7-day cooldown cutoff.
+53. **The Vite build has no inline script or style.** Its `index.html` loads one module script and
+    one stylesheet from `/assets/`, so the CSP can be `script-src 'self'` and `style-src 'self'`
+    without `'unsafe-inline'`.
 
 ## Decision
 
@@ -400,10 +421,62 @@ Rollback means deploying a previous digest. This is only safe because of the nex
 - gunicorn's access log adds the `X-Real-IP` and `X-Forwarded-Proto` request headers, so the logs
   show what reached the app, for example a client-sent value the proxy failed to overwrite.
 
-### SPA and DNS
+### SPA
 
-- The SPA is deployed with **Cloudflare Pages** from `frontend/`. Every branch gets a preview
-  whose `VITE_API_URL` points to staging, never to production.
+- The SPA is an assets-only **Cloudflare Worker** (Workers static assets), configured in
+  `infra/cloudflare/wrangler.jsonc`: no server code, `not_found_handling:
+  "single-page-application"` (a deep link gets `index.html`), and `_headers` for the response
+  headers. Each environment is its own Worker in its own Cloudflare account (fact 50):
+  `accrubook-staging` and `accrubook`. Until DNS moves, they answer on `workers.dev`:
+  `https://accrubook-staging.accrubook-staging.workers.dev` and
+  `https://accrubook.accrubook.workers.dev`.
+- **Build once, like the image.** CI's `SPA build` job builds `frontend/dist` once, for every
+  environment, and archives it (`spa.tar.gz`). On `main`, `attest SPA` signs the archive's
+  provenance in a separate job that installs nothing and runs no project code, so no package's
+  install script runs with the right to sign. Nothing environment-specific is built in: the app
+  reads its API URL from `/config.json` at start (ADR 0005).
+- `scripts/deploy-spa.sh <environment> <archive> <commit>` (`make deploy-spa`) is the only way a
+  build reaches Cloudflare. In order, it:
+  1. refuses an unknown environment, a malformed commit, a missing `CLOUDFLARE_API_TOKEN`, and a
+     Global API Key (`CLOUDFLARE_API_KEY` or `CLOUDFLARE_EMAIL`), which reaches every account;
+  2. verifies the archive's attestation with the same flags as the image (`ci.yml` on `main`
+     from this commit, GitHub-hosted runner);
+  3. extracts it and writes that environment's `config.json` and `_headers`
+     (`frontend/deploy/`), refusing a build with no top-level `index.html` or one that already
+     holds either file;
+  4. runs `wrangler deploy` with the account ID fixed in the script and the commit as the
+     version tag;
+  5. checks the live site, retrying for up to 5 minutes: `config.json` names the API, `/` and a
+     deep link send the exact CSP, framing is refused, `config.json` is never cached, the API's
+     CORS allows the site's origin and refuses a look-alike.
+- The account ID, site URL and API URL of each environment are fixed in the script: they are
+  trust anchors, like the image's repository and signer workflow.
+- The deploy jobs of the Deploy workflow run it right after `make deploy`, in the same job and
+  GitHub environment, so the SPA never reaches an environment whose API failed its deploy, and
+  the API's new CORS origin is live before the SPA's CORS check. `resolve image` uploads the
+  archive again to the Deploy run, kept 30 days, so a production approval that waits does not
+  depend on CI's 7-day artifact. Each environment holds its own token as `CLOUDFLARE_API_TOKEN`:
+  "Workers Scripts: Edit" on that environment's account only (fact 51), and nothing else.
+- Headers (`_headers`): a CSP that allows scripts, styles and fonts from the site only and
+  connections to the site and that environment's API only (`connect-src`), no framing, no
+  plugins, no `<base>`; HSTS for one year; `nosniff`; `strict-origin-when-cross-origin`;
+  `Cross-Origin-Opener-Policy: same-origin`; a Permissions-Policy that turns off the camera,
+  microphone, geolocation, payment and USB. Hashed files in `/assets/` are cached for a year;
+  `config.json` is `no-store`, so a changed API URL applies on the next page load.
+- CORS: each API allows exactly its own SPA's origin (`CORS_ALLOWED_ORIGINS` in
+  `infra/railway/railway.ts`). The API also accepts `CORS_ALLOWED_ORIGIN_REGEXES` for future
+  previews: each pattern must start with `^https://` and end with `$`, or the app refuses to
+  start, because Django CORS matches from the start of the origin only. Production sets no
+  pattern, and staging sets none while previews are off.
+- **No preview deployments yet** (`preview_urls: false`). Previews need a build that runs
+  pull-request code without secrets, kept apart from the deploy that holds a token; they will
+  point to staging only.
+- Wrangler is an isolated Node tool, `infra/cloudflare/`, installed with `npm ci
+  --ignore-scripts` (`make cloudflare-install`, fact 52) and updated by Dependabot with the
+  7-day cooldown. It only runs in the deploy jobs.
+
+### DNS
+
 - DNS moves to **Cloudflare (Free plan)**; Vercel stays the registrar. The API records are
   **DNS only**, so Railway terminates TLS with its own certificate. Proxying through Cloudflare
   would require weakening the origin certificate check ("Full" instead of "Full (strict)").
@@ -418,9 +491,15 @@ Rollback means deploying a previous digest. This is only safe because of the nex
   reproducible.
 - **"Deploy Latest Commit" for production:** simpler, but production could get a commit that
   never ran in staging.
-- **Cloudflare Workers for the SPA:** Cloudflare's recommended platform for new projects, but its
-  docs do not cover per-branch build variables, and it needs `wrangler` as a dependency.
-  Revisit when the SPA needs server-side code.
+- **Cloudflare Pages for the SPA** (the first choice of this ADR): with its Git integration,
+  Cloudflare builds each environment on its own machines from `VITE_*` variables, so the files
+  that reach production would be neither the files CI tested nor attested. Direct upload from CI
+  avoids that, but Cloudflare recommends Workers for new projects, and Workers static assets
+  covers everything the SPA needs (SPA fallback, `_headers`).
+- **Build-time API URL (`VITE_API_BASE_URL`):** one build per environment, so staging would test
+  different files from the ones production gets. A runtime `config.json` keeps one build.
+- **One Cloudflare account with a token per Worker:** Workers deploy permissions cover the whole
+  account (fact 50), so a leaked staging token could change production.
 - **Object storage for static files:** more moving parts and credentials for a few admin files.
 - **Private repository:** on GitHub Free, a personal private repository has no required reviewers
   or environment secrets, cannot give read-only access to a collaborator, and its image would need
@@ -450,7 +529,12 @@ Rollback means deploying a previous digest. This is only safe because of the nex
   month (fact 18): an uptime monitor that queries the database keeps the compute awake, so the
   monitor in #16 must account for it.
 - Expand/contract migrations take two deploys for a destructive schema change.
-- One more isolated Node tool (`infra/railway/`) to keep updated with Dependabot.
+- Two more isolated Node tools (`infra/railway/`, `infra/cloudflare/`) to keep updated with
+  Dependabot.
+- Two Cloudflare accounts, each with its own token to rotate (CONTRIBUTING).
+- No pull request previews yet: frontend changes are first seen on staging, after the merge.
+- The SPA goes to production only with an approved `deploy production`, together with the API
+  image of the same commit.
 - Hobby keeps 7 days of logs.
 - Throttle counters live in each gunicorn worker's memory: limits are approximate (up to one
   counter per worker) and reset on deploy. Revisit with a shared cache in Slice 1.
@@ -486,13 +570,26 @@ Rollback means deploying a previous digest. This is only safe because of the nex
 - [x] GitHub environment required reviewers on a public repository with one maintainer: set up and
       read back (fact 45); the first `deploy production` on `main` waited for approval and was
       rejected (run 48645960467, fact 49).
-- [ ] The Deploy workflow deploys staging after CI succeeds on `main`, and the `staging` branch
-      policy accepts its `workflow_run` job (the merge of this change).
-- [ ] After a pull request's CI run, the Deploy workflow starts but skips every job (negative
-      control, the next pull request).
+- [x] The Deploy workflow deploys staging after CI succeeds on `main`, and the `staging` branch
+      policy accepts its `workflow_run` job (run 48661584694: `resolve image` and
+      `deploy staging` passed for commit `fd83a8a`).
+- [x] A pull request's CI run never reaches a deploy job (negative control). The PR CI run
+      48685601830 (branch `feat/spa-cloudflare-workers`) succeeded and started no Deploy run
+      at all: `branches: [main]` filters on the CI run's branch. A fork's branch named `main`
+      would pass that filter; the conditions of `resolve image` are there for that case (not
+      tested).
 - [x] The image trusts Debian's CA bundle for `verify-full`; the bundled libpq is 18.0.6
       (fact 15, PR #25).
-- [ ] Pages applies preview variables at build time (test build).
+- [x] ~~Pages applies preview variables at build time (test build).~~ Obsolete: the SPA reads its
+      API URL at runtime and runs on Workers.
+- [x] A Cloudflare token for one account is refused by the other, in both directions (fact 51).
+- [ ] The Deploy workflow deploys the SPA to staging and every live check passes, including the
+      CSP on a deep link (the SPA fallback gets `_headers`) and the CORS refusal of a look-alike
+      origin (the merge of this change).
+- [ ] The deploy jobs download the archive from their own run without `actions: read` (the merge
+      of this change).
+- [ ] Production loads the currency list from the production API (the first approved
+      `deploy production` of this change).
 - [ ] DNSSEC status of `accrubook.com` before changing nameservers.
 - [x] `neondb_owner` attributes: `rolbypassrls` is true (fact 16, PR #25).
 - [x] Railway resolves `${{RAILWAY_PUBLIC_DOMAIN}}` in the same service's variables (fact 29).

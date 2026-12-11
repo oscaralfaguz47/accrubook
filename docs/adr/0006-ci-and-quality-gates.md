@@ -4,7 +4,7 @@
 - **Date:** 2026-11-25
 - **Amended:** 2026-11-25 (uv version policy, noreply commit email), 2026-12-02 (uv floor follows
   Dependabot), 2026-12-03 (infra/railway), 2026-12-10 (deploy staging, deploy production; then
-  the Deploy workflow); see "Amendments"
+  the Deploy workflow; then the SPA build); see "Amendments"
 - **Related:** ADR 0005 (frontend stack, TypeScript 5 in the isolated tool)
 
 ## Context
@@ -49,7 +49,7 @@ files, which closes the `--no-verify` gap.
 
 GitHub Actions and pre-commit hook repositories are pinned to full commit SHAs with a
 `# vX.Y.Z` comment. Dependabot proposes updates weekly for every dependency manifest (Actions,
-uv, three npm projects, Dockerfile, Docker Compose, pre-commit) with a 7-day cooldown, so a
+uv, four npm projects, Dockerfile, Docker Compose, pre-commit) with a 7-day cooldown, so a
 compromised release has time to be detected before it reaches us. Deliberate upgrades are
 excluded: Python minor and major, PostgreSQL major, `@types/node` major (in `frontend/` and
 `infra/railway/`) and TypeScript major in the isolated tool.
@@ -158,3 +158,14 @@ public. Before that change, the full git history was checked for committed secre
   gate in the deploy script did not change: it still requires `ci.yml` as the signer workflow.
   Rejected alternatives: leaving production pending inside CI (it blocks CI), and filtering the
   badge (no badge filter excludes one job).
+- **2026-12-10, SPA build.** A job `SPA build` runs `make frontend-build` on every pull request
+  and push to `main`, because `make check` type-checks the frontend but never runs `vite build`.
+  It uploads the build as one archive, the same for every environment (ADR 0007, "SPA"). On
+  `main`, `attest SPA` signs that archive's provenance. It is a separate job, with `id-token:
+  write` and `attestations: write`, that downloads the archive and runs nothing else: `npm ci`
+  runs the install scripts of the frontend's dependencies, and none of them should run where a
+  token can sign as this workflow. `resolve image` in Deploy now also downloads the archive and
+  uploads it again to the Deploy run, and the deploy jobs deploy it to Cloudflare after the API.
+  `SPA build` is a required check in the ruleset, so a build that breaks cannot merge.
+  Wrangler lives in a fourth isolated npm project, `infra/cloudflare/`, with its own Dependabot
+  entry; it is installed only in the deploy jobs, with `--ignore-scripts`.

@@ -2,7 +2,6 @@
 .env
 .env.*
 !.env.example
-!frontend/.env.development
 
 # Python
 __pycache__/
@@ -18,6 +17,8 @@ staticfiles/
 # Node
 node_modules/
 dist/
+# Wrangler's local state (infra/cloudflare)
+.wrangler/
 
 # Editors & OS
 .vscode/*
