@@ -1,7 +1,8 @@
 # Runs the same quality gate as `make check` on every pull request and on main,
-# then builds and smoke-tests the production image. On main it also publishes and
-# attests that image in GHCR and hands its digest to deploy.yml, which deploys it once
-# this run succeeds. The Makefile stays the single source of commands: this file only
+# then builds and smoke-tests the production image and builds the SPA. On main it also
+# publishes and attests that image in GHCR, attests the SPA build, and hands both to
+# deploy.yml, which deploys them once this run succeeds. The Makefile stays the single
+# source of commands: this file only
 # prepares a clean machine and calls make. Publishing (registry login and push) is
 # CI-only on purpose, so it lives here and not in the Makefile.
 name: CI
@@ -191,3 +192,71 @@ jobs:
       - name: Log out of GHCR
         if: always()
         run: docker logout ghcr.io
+
+  # Builds the SPA once, for every environment (ADR 0007): each environment's config.json and
+  # _headers are added at deploy time. `make check` never runs `vite build`, so on pull requests
+  # this job catches a broken build. On main, `attest SPA` attests this exact archive.
+  spa:
+    name: SPA build
+    needs: [check, pre-commit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node (version from frontend/.nvmrc)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            frontend/tools/openapi-typescript/package-lock.json
+
+      - name: Install frontend deps
+        run: make frontend-install
+
+      - name: Build the SPA
+        run: make frontend-build
+
+      - name: Archive the build
+        run: tar --create --gzip --file "$RUNNER_TEMP/spa.tar.gz" --directory frontend/dist .
+
+      - name: Upload the archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spa-archive
+          path: ${{ runner.temp }}/spa.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  # On main only: attests the archive `SPA build` uploaded, so the deploy script can prove CI
+  # built it on main from this commit. A separate job runs no project code and installs no
+  # package, so the third-party code the build runs never gets the right to sign.
+  attest-spa:
+    name: attest SPA
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [spa]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # Sign the provenance attestation (OIDC identity of this run) and store it in GitHub.
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download the archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: spa-archive
+          path: ${{ runner.temp }}/spa
+
+      # Signed SLSA build provenance for the archive's SHA-256, stored in GitHub's attestation
+      # store. Verify with: gh attestation verify <archive> -R <owner>/<repo>
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/spa/spa.tar.gz

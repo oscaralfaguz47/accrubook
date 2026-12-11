@@ -1,10 +1,10 @@
-# Deploys the backend image CI published to Railway: staging first, then production after a
-# person approves (ADR 0007). It starts when a CI run completes and deploys only after a
-# successful CI run for a push to main. Keeping deploys out of ci.yml means the CI badge
-# tracks code quality only, and a production approval left waiting never holds CI's
-# concurrency group. Nothing is built here: `publish image` in ci.yml builds, pushes and
-# attests the image, and scripts/deploy-railway.sh refuses any image that ci.yml did not
-# attest on main from the given commit.
+# Deploys what CI built: the backend image to Railway, then the SPA to Cloudflare. Staging
+# first, then production after a person approves (ADR 0007). It starts when a CI run completes
+# and deploys only after a successful CI run for a push to main. Keeping deploys out of ci.yml
+# means the CI badge tracks code quality only, and a production approval left waiting never
+# holds CI's concurrency group. Nothing is built here: ci.yml builds and attests the image and
+# the SPA archive, and scripts/deploy-railway.sh and scripts/deploy-spa.sh refuse anything that
+# ci.yml did not attest on main from the given commit.
 #
 # workflow_run starts only from the copy of this file on the default branch, so changes to
 # this file take effect once they are merged.
@@ -20,9 +20,11 @@ on:
 permissions: {}
 
 jobs:
-  # Reads the digest that `publish image` recorded in the CI run as soon as that run ends, so
-  # a production approval that waits for days does not depend on the artifact still existing.
-  # Only this job can read artifacts; it has no environment and no secrets.
+  # Reads the digest that `publish image` recorded and the SPA archive that `SPA build` uploaded
+  # in the CI run, as soon as that run ends. The digest becomes a job output and the archive is
+  # uploaded again to this run, so a production approval that waits for days does not depend on
+  # CI's artifacts still existing. Only this job can read another run's artifacts; it has no
+  # environment and no secrets.
   resolve:
     name: resolve image
     # workflow_run also fires after pull request runs, including runs from forks whose branch
@@ -50,6 +52,14 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
 
+      - name: Download the SPA archive from the CI run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: spa-archive
+          path: spa-archive
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
       # The values come from another run: check their shape before any job uses them. The
       # deploy script checks them again and verifies the attestation.
       - name: Check the digest and the commit
@@ -69,17 +79,33 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "revision=$REVISION" >> "$GITHUB_OUTPUT"
           echo "Deploying \`$digest\` from commit \`$REVISION\`" >> "$GITHUB_STEP_SUMMARY"
+          [ -f spa-archive/spa.tar.gz ] || { echo "The CI run has no spa.tar.gz." >&2; exit 1; }
+          echo "SPA archive \`sha256:$(sha256sum spa-archive/spa.tar.gz | cut -d' ' -f1)\`" >> "$GITHUB_STEP_SUMMARY"
+
+      # Kept as long as a production approval may reasonably wait. Not trusted for that reason:
+      # deploy-spa.sh verifies its attestation again before deploying it.
+      - name: Keep the SPA archive for the deploy jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spa-archive
+          path: spa-archive/spa.tar.gz
+          if-no-files-found: error
+          retention-days: 30
 
   # Deploys the resolved digest to Railway staging with `make deploy` (ADR 0007). The script
   # verifies the attestation, plans and applies, waits until Railway runs that digest, and
-  # checks /api/health/ on the public domain. Only this job uses the `staging` environment,
-  # which allows the main branch only, so RAILWAY_TOKEN never reaches a pull request.
+  # checks /api/health/ on the public domain. Then `make deploy-spa` verifies the SPA archive's
+  # attestation, deploys it to Cloudflare and checks the live headers, config and CORS. The API
+  # goes first, so the SPA never calls an API older than itself and the CORS check sees the
+  # new allowed origin. Only this job uses the `staging` environment, which allows the main
+  # branch only, so RAILWAY_TOKEN and CLOUDFLARE_API_TOKEN never reach a pull request.
   deploy-staging:
     name: deploy staging
     needs: [resolve]
     runs-on: ubuntu-24.04
-    # The script waits up to 10 minutes for Railway and 10 more for the health check.
-    timeout-minutes: 25
+    # deploy-railway.sh waits up to 10 minutes for Railway and 10 more for the health check;
+    # deploy-spa.sh waits up to 5 minutes for its live checks.
+    timeout-minutes: 35
     environment: staging
     permissions:
       contents: read
@@ -108,10 +134,21 @@ jobs:
         with:
           node-version-file: frontend/.nvmrc
           cache: npm
-          cache-dependency-path: infra/railway/package-lock.json
+          cache-dependency-path: |
+            infra/railway/package-lock.json
+            infra/cloudflare/package-lock.json
 
       - name: Install the Railway IaC tool (railway.ts needs its SDK)
         run: make infra-install
+
+      - name: Install Wrangler (from its lockfile, no install scripts)
+        run: make cloudflare-install
+
+      - name: Download the SPA archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: spa-archive
+          path: ${{ runner.temp }}/spa
 
       - name: Install the Railway CLI (pinned, SHA-256 checked)
         run: |
@@ -124,17 +161,26 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: make deploy DEPLOY_ENV=staging IMAGE_DIGEST="$IMAGE_DIGEST" REVISION="$REVISION"
 
-  # After staging is healthy, promotes the same digest to Railway production (ADR 0007). The
-  # GitHub environment `production` allows the main branch only and waits for a required
-  # reviewer, so nothing reaches production without a person approving this job, and its
-  # RAILWAY_TOKEN (a project token scoped to production) is released only then. Leaving the
+      - name: Deploy the SPA to staging
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SPA_ARCHIVE: ${{ runner.temp }}/spa/spa.tar.gz
+        run: make deploy-spa DEPLOY_ENV=staging SPA_ARCHIVE="$SPA_ARCHIVE" REVISION="$REVISION"
+
+  # After staging is healthy, promotes the same digest to Railway production and the same SPA
+  # archive to Cloudflare production (ADR 0007). The GitHub environment `production` allows the
+  # main branch only and waits for a required reviewer, so nothing reaches production without a
+  # person approving this job, and its RAILWAY_TOKEN (a project token scoped to production) and
+  # CLOUDFLARE_API_TOKEN (for the production account only) are released only then. Leaving the
   # approval pending is normal; reject only to refuse this digest for good.
   deploy-production:
     name: deploy production
     needs: [resolve, deploy-staging]
     runs-on: ubuntu-24.04
-    # The script waits up to 10 minutes for Railway and 10 more for the health check.
-    timeout-minutes: 25
+    # deploy-railway.sh waits up to 10 minutes for Railway and 10 more for the health check;
+    # deploy-spa.sh waits up to 5 minutes for its live checks.
+    timeout-minutes: 35
     environment: production
     permissions:
       contents: read
@@ -161,10 +207,21 @@ jobs:
         with:
           node-version-file: frontend/.nvmrc
           cache: npm
-          cache-dependency-path: infra/railway/package-lock.json
+          cache-dependency-path: |
+            infra/railway/package-lock.json
+            infra/cloudflare/package-lock.json
 
       - name: Install the Railway IaC tool (railway.ts needs its SDK)
         run: make infra-install
+
+      - name: Install Wrangler (from its lockfile, no install scripts)
+        run: make cloudflare-install
+
+      - name: Download the SPA archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: spa-archive
+          path: ${{ runner.temp }}/spa
 
       - name: Install the Railway CLI (pinned, SHA-256 checked)
         run: |
@@ -176,3 +233,10 @@ jobs:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: make deploy DEPLOY_ENV=production IMAGE_DIGEST="$IMAGE_DIGEST" REVISION="$REVISION"
+
+      - name: Deploy the SPA to production
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SPA_ARCHIVE: ${{ runner.temp }}/spa/spa.tar.gz
+        run: make deploy-spa DEPLOY_ENV=production SPA_ARCHIVE="$SPA_ARCHIVE" REVISION="$REVISION"
