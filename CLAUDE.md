@@ -12,7 +12,8 @@ payment runs, accounts payable and the ledger. Monorepo with a Django REST API a
   own lockfile and `tsconfig.json` (ADR 0007).
 - `infra/cloudflare/`: Wrangler and `wrangler.jsonc` for the SPA (Workers static assets), an
   isolated Node tool installed with `--ignore-scripts` (ADR 0007).
-- `docs/adr/`: Architecture Decision Records.
+- `docs/adr/`: Architecture Decision Records. `docs/agents/`: how the engineering skills use this
+  repository (issue tracker, triage labels, domain docs).
 - `.github/`: CI workflow (`workflows/ci.yml`), Commit messages workflow
   (`workflows/commit-messages.yml`), Deploy workflow (`workflows/deploy.yml`) and `dependabot.yml`.
 - `scripts/`: shell scripts called by the Makefile (`smoke-image.sh`, `deploy-railway.sh`,
@@ -173,3 +174,20 @@ is bind-mounted at `/app`. The frontend runs on the host with Node 26 (`frontend
   `docs/adr/`. The README roadmap is updated in the pull request that completes a step.
 - Never commit secrets or `.env` files. `.env.example` and `frontend/config.development.json` are
   committed on purpose and contain no secrets.
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues through the `gh` CLI: one milestone per slice, `type:`/`area:`/`priority:` labels,
+blocking edges in a `## Blocked by` section of each ticket. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default roles with their default names (`needs-triage`, `needs-info`, `ready-for-agent`,
+`ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `CONTEXT.md` at the root (created during Slice 1) and `docs/adr/`. See
+`docs/agents/domain.md`.
