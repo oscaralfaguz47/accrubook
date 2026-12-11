@@ -1,7 +1,9 @@
-# Fast checks that run on `git commit`, only on the files being committed.
-# Slow checks (type check, tests) stay in CI, which runs `make check`.
-# Install the hook once per clone with: make hooks
-default_install_hook_types: [pre-commit]
+# Fast checks that run on `git commit`, only on the files being committed, plus the commit
+# message check. Slow checks (type check, tests) stay in CI, which runs `make check`.
+# Install the hooks once per clone with: make hooks
+default_install_hook_types: [pre-commit, commit-msg]
+# Without this, every hook that sets no stages would also run on the commit message file.
+default_stages: [pre-commit]
 
 # Generated files: never edit them by hand, not even whitespace.
 exclude: ^(backend/openapi\.yaml|frontend/src/api/schema\.d\.ts)$
@@ -56,3 +58,11 @@ repos:
         language: system
         files: ^frontend/.*\.(js|jsx|ts|tsx|mjs|cjs)$
         pass_filenames: false
+
+      # The same rules CI applies to every commit of a pull request
+      # (.github/workflows/commit-messages.yml), so a bad message is caught before the push.
+      - id: commit-message
+        name: commit message (Conventional Commits, no AI attribution, no emojis)
+        entry: python3 scripts/commit_message_lint.py message-file
+        language: system
+        stages: [commit-msg]

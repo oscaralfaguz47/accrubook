@@ -2,13 +2,17 @@
 
 ## Workflow
 
-1. Once per clone, install the git hook: `make hooks` (needs
+1. Once per clone, install the git hooks: `make hooks` (needs
    [uv](https://docs.astral.sh/uv/getting-started/installation/) on your machine, in the range
-   set by `required-version` in `backend/pyproject.toml`).
+   set by `required-version` in `backend/pyproject.toml`). It installs a `pre-commit` hook (the
+   staged files) and a `commit-msg` hook (the message). A clone that ran `make hooks` before the
+   `commit-msg` hook existed runs it once more.
 2. Create a branch from `main`: `feat/<short-description>`, `fix/...`, `chore/...`, `docs/...`,
    `test/...`.
-3. Make small, focused commits. The hook checks the staged files on every commit. If a hook fixes
-   a file, the commit stops: review the change, `git add` the file and commit again.
+3. Make small, focused commits. The hooks check the staged files and the message on every
+   commit. If a hook fixes a file, the commit stops: review the change, `git add` the file and
+   commit again. If the message breaks a rule in [Commit messages](#commit-messages), the commit
+   stops and your message stays in `.git/COMMIT_EDITMSG`.
 4. Run `make check` before pushing.
 5. Open a pull request into `main`. It can only be merged when CI passes (see below).
 
@@ -35,9 +39,10 @@
 
 | Where                | What runs                                                | When                     |
 | -------------------- | -------------------------------------------------------- | ------------------------ |
-| Your machine         | pre-commit hooks on staged files (hygiene, Ruff, Prettier, oxlint) | `git commit`   |
-| CI, `make check` job | Backend lint + tests, frontend check + tests, infra type check, guardrail hook tests | Every pull request and push to `main` |
+| Your machine         | pre-commit hooks on staged files (hygiene, Ruff, Prettier, oxlint); the commit-msg hook on the message | `git commit`   |
+| CI, `make check` job | Backend lint + tests, frontend check + tests, infra type check, guardrail hook and commit lint tests | Every pull request and push to `main` |
 | CI, `pre-commit` job | Every hook on all files (`make precommit`)               | Every pull request and push to `main` |
+| Commit messages, `commit messages` job | Every commit message in the pull request, its title and its body (`scripts/commit_message_lint.py`) | Every pull request, and every edit of its title or body |
 | CI, `production image` job | Build the production image and smoke-test it (`make image`, `make smoke-image`) | Every pull request |
 | CI, `publish image` job | The same build and smoke test, then push to GHCR, record the digest and attest provenance | Every push to `main` |
 | CI, `SPA build` job | Build the SPA once (`make frontend-build`) and upload it as `spa.tar.gz` | Every pull request and push to `main` |
@@ -65,7 +70,8 @@ A repository ruleset protects `main` (Settings → Rules → Rulesets → `main`
 
 - Changes arrive only through pull requests. Required approvals are 0 because the project has one
   maintainer, and GitHub doesn't let authors approve their own pull requests.
-- The `make check`, `pre-commit`, `production image` and `SPA build` checks must pass on a branch
+- The `make check`, `pre-commit`, `production image`, `SPA build` and `commit messages` checks
+  must pass on a branch
   that is up to date with `main`.
 - Force pushes and deleting the branch are blocked. Nobody can bypass the rule, admins included.
 
@@ -109,6 +115,24 @@ docs: document local setup
 test(timesheets): cover rejection workflow
 refactor(payments): extract pricing service
 ```
+
+`scripts/commit_message_lint.py` enforces these rules in the `commit-msg` hook and in the
+`commit messages` CI job:
+
+- **Header**: a type among `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`,
+  `revert`, `style`, `test`; an optional lowercase scope; `!` before the colon for a breaking
+  change; one space, then the summary. The second line is blank when there is a body. Headers
+  that git and GitHub write (`Merge pull request #n from ...`, `Merge branch '...'`,
+  `Revert "..."`) are accepted. `fixup!` and `squash!` commits are squashed before pushing.
+- **No AI attribution**: no `Co-authored-by` trailer for an AI tool, no "Generated with ..."
+  line, no link to an AI tool. Human co-authors are welcome.
+- **No emojis**, as characters or as GitHub `:shortcodes:`.
+- **Pull requests**: the title follows the header rule, because the merge commit carries it.
+  The body follows the attribution and emoji rules. Dependabot's body is skipped: it quotes
+  other projects' release notes. Its commits and title are still checked.
+
+What reaches `main` is the merge commit (`Merge pull request #n from <branch>`, then the pull
+request title) and the pull request's commits, so every part of it was linted before the merge.
 
 ## Running commands against Neon staging
 
