@@ -13,10 +13,11 @@ payment runs, accounts payable and the ledger. Monorepo with a Django REST API a
 - `infra/cloudflare/`: Wrangler and `wrangler.jsonc` for the SPA (Workers static assets), an
   isolated Node tool installed with `--ignore-scripts` (ADR 0007).
 - `docs/adr/`: Architecture Decision Records.
-- `.github/`: CI workflow (`workflows/ci.yml`), Deploy workflow (`workflows/deploy.yml`) and
-  `dependabot.yml`.
+- `.github/`: CI workflow (`workflows/ci.yml`), Commit messages workflow
+  (`workflows/commit-messages.yml`), Deploy workflow (`workflows/deploy.yml`) and `dependabot.yml`.
 - `scripts/`: shell scripts called by the Makefile (`smoke-image.sh`, `deploy-railway.sh`,
-  `deploy-spa.sh`, `install-railway-cli.sh`).
+  `deploy-spa.sh`, `install-railway-cli.sh`) and the commit message lint
+  (`commit_message_lint.py`, stdlib-only Python, with its tests).
 - Root: `docker-compose.yml`, `Makefile`, `.pre-commit-config.yaml`, `README.md`, `CONTRIBUTING.md`.
 
 ## Commands
@@ -26,7 +27,8 @@ lists every target.
 
 - `make setup`, `make up`, `make down`, `make restart`, `make logs`
 - `make check`: everything CI runs (backend lint + tests, frontend check + tests, infra type check,
-  guardrail hook tests); `make guardrails-test`: test `.claude/hooks/git_guardrails.py`
+  guardrail hook and commit lint tests); `make guardrails-test`: test
+  `.claude/hooks/git_guardrails.py`; `make commit-lint-test`: test `scripts/commit_message_lint.py`
 - `make infra-install`, `make infra-check`: install `infra/railway/` from its lockfile, type-check it
 - `make railway-cli`: install the pinned Railway CLI (SHA-256 checked); `make deploy`: deploy a
   CI-attested image to one Railway environment (`DEPLOY_ENV`, `IMAGE_DIGEST`, `REVISION`)
@@ -120,7 +122,11 @@ is bind-mounted at `/app`. The frontend runs on the host with Node 26 (`frontend
 ## Quality gates
 
 - pre-commit runs fast checks on staged files: hygiene hooks, Ruff, Prettier and oxlint, using the
-  tool versions locked in `uv.lock` and `package-lock.json`. Type checks and tests stay in CI.
+  tool versions locked in `uv.lock` and `package-lock.json`. Type checks and tests stay in CI. Its
+  `commit-msg` hook lints the message with `scripts/commit_message_lint.py`.
+- The Commit messages workflow (job `commit messages`) runs the same lint on every commit of a pull
+  request and on its title and body, on every pull request event, including title and body edits.
+  Title and body reach the script only through environment variables.
 - CI (`.github/workflows/ci.yml`) runs `make check` and `pre-commit` on every pull request and on
   `main`, with the same Docker Compose stack used locally. Then pull requests build and smoke-test
   the production image (`production image`). On `main`, `publish image` does the same, pushes that
@@ -155,7 +161,14 @@ is bind-mounted at `/app`. The frontend runs on the host with Node 26 (`frontend
 ## Git and documentation
 
 - Every change goes through a branch (`feat/`, `fix/`, `chore/`, `docs/`, `test/`) and a pull request.
-- Conventional Commits: one logical change per commit, one subject line.
+- Conventional Commits: one logical change per commit, one subject line. Types: `build`, `chore`,
+  `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style`, `test`. Pull request titles
+  follow the same header rule.
+- No AI attribution anywhere: no `Co-authored-by` trailers for AI tools, no "Generated with ..."
+  lines and no links to AI tools, in commits, pull requests, issues, code, docs or comments.
+- No emojis in code, docs, commits, pull requests or issues.
+- Comments explain why, not what, in plain engineering language, without filler or
+  self-congratulatory wording.
 - The Definition of Done lives in `CONTRIBUTING.md`. Significant decisions get an ADR in
   `docs/adr/`. The README roadmap is updated in the pull request that completes a step.
 - Never commit secrets or `.env` files. `.env.example` and `frontend/config.development.json` are
