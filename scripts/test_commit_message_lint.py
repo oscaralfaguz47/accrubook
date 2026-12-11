@@ -97,6 +97,11 @@ MESSAGES = [
     ("feat: add tenants\n\nWritten with the help of an AI assistant.", REJECTED),
     ("feat: add tenants\n\nSession: https://claude.ai/code/session_123", REJECTED),
     ("feat: add tenants\n\nSee https://chatgpt.com/share/abc", REJECTED),
+    # Text that describes the rule, with the tool far from the verb, is not attribution.
+    ('docs: list the rules\n\n- No AI attribution: co-author trailers naming an AI tool, '
+     '"generated with/by" lines naming one, links to AI tools.', ACCEPTED),
+    ("docs: add a style guide\n\nGenerated with care by the team and checked against the AI "
+     "policy.", ACCEPTED),
     ("feat: add tenants\n\nCo-authored-by: Ana Mora <ana@example.com>", ACCEPTED),
     ("feat: add tenants\n\nSigned-off-by: Oscar <oscar@example.com>", ACCEPTED),
     (ATTRIBUTION_COMMIT, ACCEPTED),

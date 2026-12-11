@@ -38,8 +38,11 @@ AI_TOOLS = (r"claude|anthropic|openai|chatgpt|gpt-?\d|copilot|gemini|codex|curso
 AI_ATTRIBUTION = (
     (re.compile(rf"^\s*co-authored-by:.*(?:{AI_TOOLS})", re.IGNORECASE),
      "co-author trailer for an AI tool"),
+    # The tool must follow the verb within four words ("Written with the help of an AI"), so
+    # a sentence that only describes this rule, with the tool further away, is not flagged.
     (re.compile(rf"\b(?:generated|created|written|authored|assisted|co-written)\s+(?:with|by|"
-                rf"using)\b.*\b(?:{AI_TOOLS}|ai|llm)\b", re.IGNORECASE),
+                rf"using)\b(?:[^\w\n]+[\w-]+){{0,4}}?[^\w\n]+(?:{AI_TOOLS}|ai|llm)\b",
+                re.IGNORECASE),
      "AI attribution line"),
     (re.compile(r"https?://(?:[a-z0-9-]+\.)*(?:claude\.ai|claude\.com|chatgpt\.com|openai\.com"
                 r"|copilot\.microsoft\.com|cursor\.(?:com|sh)|gemini\.google\.com)",
