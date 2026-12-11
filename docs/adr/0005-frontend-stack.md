@@ -9,7 +9,8 @@
 
 Accrubook needs a web frontend that consumes the Django API. It must be type-safe end to end,
 fail loudly when the contract changes, and be testable without a running backend. Since the
-frontend ships as static files (Cloudflare Pages), it has no server of its own.
+frontend ships as static files (Cloudflare Workers static assets, ADR 0007), it has no server
+of its own.
 
 Two facts shaped the decisions below:
 

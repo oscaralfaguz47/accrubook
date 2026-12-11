@@ -15,9 +15,20 @@ Multi-tenant finance operations platform for consultancies: from approved hours 
 | Frontend | React 19, TypeScript 7, Vite 8, TanStack Query 5 |
 | Tooling | uv (Python packages), Ruff (lint + format), pytest |
 | Local environment | Docker Compose |
-| Hosting | Railway (API), Neon (PostgreSQL), Cloudflare Pages (frontend) |
+| Hosting | Railway (API), Neon (PostgreSQL), Cloudflare Workers static assets (frontend) |
 
 Architecture decisions are recorded in [`docs/adr/`](docs/adr/).
+
+## Live environments
+
+| Environment | App | API health |
+|---|---|---|
+| Staging | https://accrubook-staging.accrubook-staging.workers.dev | https://api-staging-35e97a35.up.railway.app/api/health/ |
+| Production | https://accrubook.accrubook.workers.dev | https://api-production-b56116b0.up.railway.app/api/health/ |
+
+Every merge to `main` deploys to staging; production follows once a reviewer approves
+([ADR 0007](docs/adr/0007-deployment-and-environments.md)). Staging sleeps when idle, so its first
+request can take a few seconds.
 
 ## Getting started
 
@@ -115,7 +126,7 @@ Always commit `pyproject.toml` and `uv.lock` together.
 
 ```
 accrubook/
-├── .github/                 # CI workflow and Dependabot
+├── .github/                 # CI and Deploy workflows, Dependabot
 ├── backend/                 # Django API
 │   ├── config/              # Settings, root URLs, WSGI/ASGI, env helpers
 │   ├── core/                # Cross-cutting code: health check, error handling
@@ -126,6 +137,9 @@ accrubook/
 │   └── uv.lock              # Locked dependency versions
 ├── docs/adr/                # Architecture Decision Records
 ├── frontend/                # React SPA (see Frontend below)
+├── infra/
+│   ├── cloudflare/          # Wrangler config for the SPA (wrangler.jsonc)
+│   └── railway/             # Railway infrastructure as code (railway.ts)
 ├── scripts/                 # Shell scripts called by the Makefile
 ├── .pre-commit-config.yaml  # Git pre-commit hooks
 ├── docker-compose.yml       # Local development environment
@@ -155,10 +169,11 @@ Built as vertical slices, each one deployed to production:
   - [x] Backend: Django API, PostgreSQL, Docker Compose
   - [x] Frontend: React + TypeScript + Vite
   - [x] CI and quality gates: GitHub Actions, pre-commit, Dependabot, protected `main`
-  - [ ] Deploy: Railway (API), Neon (PostgreSQL), Cloudflare Pages (frontend)
+  - [ ] Deploy: Railway (API), Neon (PostgreSQL), Cloudflare Workers (frontend)
     - [x] API on Railway staging and production, Neon PostgreSQL, production deploys approved by
           a person
-    - [ ] Frontend on Cloudflare Pages, custom domains
+    - [ ] Frontend on Cloudflare Workers: one attested build, deployed to staging and production
+    - [ ] Custom domains (optional)
 - [ ] **Slice 1:** tenants and authentication (JWT)
 - [ ] **Slice 2:** legal entities, clients and projects
 - [ ] **Slice 3:** consultants and effective-dated rate cards
