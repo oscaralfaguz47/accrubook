@@ -10,10 +10,13 @@ payment runs, accounts payable and the ledger. Monorepo with a Django REST API a
   tool pinned to TypeScript 5 (see ADR 0005).
 - `infra/railway/`: Railway infrastructure as code (`railway.ts`), an isolated Node tool with its
   own lockfile and `tsconfig.json` (ADR 0007).
+- `infra/cloudflare/`: Wrangler and `wrangler.jsonc` for the SPA (Workers static assets), an
+  isolated Node tool installed with `--ignore-scripts` (ADR 0007).
 - `docs/adr/`: Architecture Decision Records.
 - `.github/`: CI workflow (`workflows/ci.yml`), Deploy workflow (`workflows/deploy.yml`) and
   `dependabot.yml`.
-- `scripts/`: shell scripts called by the Makefile (`smoke-image.sh`).
+- `scripts/`: shell scripts called by the Makefile (`smoke-image.sh`, `deploy-railway.sh`,
+  `deploy-spa.sh`, `install-railway-cli.sh`).
 - Root: `docker-compose.yml`, `Makefile`, `.pre-commit-config.yaml`, `README.md`, `CONTRIBUTING.md`.
 
 ## Commands
@@ -26,6 +29,10 @@ lists every target.
 - `make infra-install`, `make infra-check`: install `infra/railway/` from its lockfile, type-check it
 - `make railway-cli`: install the pinned Railway CLI (SHA-256 checked); `make deploy`: deploy a
   CI-attested image to one Railway environment (`DEPLOY_ENV`, `IMAGE_DIGEST`, `REVISION`)
+- `make frontend-build`: build the SPA once for every environment; `make spa-files`: add one
+  environment's `config.json` and `_headers` to a build; `make cloudflare-install`: install
+  Wrangler; `make deploy-spa`: deploy a CI-attested SPA archive to one Cloudflare environment
+  (`DEPLOY_ENV`, `SPA_ARCHIVE`, `REVISION`)
 - `make image`: build the production image; `make smoke-image`: run it against a throwaway
   PostgreSQL and check `/api/health/` and its revision label
 - `make format`: auto-fix lint and formatting (backend + frontend)
@@ -45,8 +52,9 @@ is bind-mounted at `/app`. The frontend runs on the host with Node 26 (`frontend
   Prettier (exact version, pinned in `frontend/package.json`), Vitest, Testing Library, MSW 3.
 - Infra: Railway IaC SDK (`railway`, exact version), checked with TypeScript 7 and Node 26 types;
   Railway CLI 5.75.0 from its GitHub release, never the npm package (its install script downloads
-  the binary unchecked).
-- Production (planned): Railway (API), Neon (PostgreSQL), Cloudflare Pages (SPA).
+  the binary unchecked). Wrangler (exact version) in `infra/cloudflare/`.
+- Production: Railway (API), Neon (PostgreSQL), Cloudflare Workers static assets (SPA), with one
+  Cloudflare account per environment.
 
 ## Backend conventions
 
@@ -117,19 +125,24 @@ is bind-mounted at `/app`. The frontend runs on the host with Node 26 (`frontend
   the production image (`production image`). On `main`, `publish image` does the same, pushes that
   image to GHCR tagged with the commit SHA, records its digest and attests its provenance
   (ADR 0007). Only `publish image` has `packages: write`. It uploads the attested digest as an
-  artifact; CI deploys nothing, so its badge tracks code quality only.
+  artifact. `SPA build` builds the SPA once on every run and uploads `spa.tar.gz`; on `main`,
+  `attest SPA` (installs and runs nothing) attests that archive. CI deploys nothing, so its badge
+  tracks code quality only.
 - Deploys live in `.github/workflows/deploy.yml` (Deploy), started by `workflow_run` after a
   successful CI run for a push to `main` (ADR 0006). `resolve image` (the only job with
-  `actions: read`, no environment, no secret) reads and checks the digest and the tested commit.
-  Then `deploy staging` deploys that digest to Railway staging with `make deploy`: verify the
-  attestation, plan and apply, wait for the digest, check `/api/health/` on the public domain. It
-  is the only job in the GitHub environment `staging` (branch policy: `main` only), which holds
-  `RAILWAY_TOKEN`, a project token scoped to staging. Changes to `deploy.yml` take effect only
+  `actions: read`, no environment, no secret) reads and checks the digest and the tested commit,
+  and keeps the SPA archive in the Deploy run for 30 days. Then `deploy staging` deploys that
+  digest to Railway staging with `make deploy`: verify the attestation, plan and apply, wait for
+  the digest, check `/api/health/` on the public domain. Then `make deploy-spa` verifies the
+  archive's attestation, deploys it to Cloudflare and checks the live headers, `config.json` and
+  CORS. It is the only job in the GitHub environment `staging` (branch policy: `main` only),
+  which holds `RAILWAY_TOKEN`, a project token scoped to staging, and `CLOUDFLARE_API_TOKEN`
+  ("Workers Scripts: Edit" on the staging account only). Changes to `deploy.yml` take effect only
   once merged.
-- After staging, `deploy production` deploys the same digest in the GitHub environment
-  `production` (branch policy: `main` only, a required reviewer, no admin bypass); its
-  `RAILWAY_TOKEN` is scoped to production and exists only in GitHub. An approval may stay pending;
-  reject only to refuse a digest for good.
+- After staging, `deploy production` deploys the same digest and SPA archive in the GitHub
+  environment `production` (branch policy: `main` only, a required reviewer, no admin bypass);
+  its `RAILWAY_TOKEN` and `CLOUDFLARE_API_TOKEN` are scoped to production and exist only in
+  GitHub. An approval may stay pending; reject only to refuse a digest for good.
 - GitHub Actions and pre-commit hook repositories are pinned to full commit SHAs with a
   `# vX.Y.Z` comment. Dependabot proposes updates weekly with a 7-day cooldown; deliberate upgrades
   (Python minor and major, Django and PostgreSQL major, `@types/node` major, TypeScript major in
@@ -144,5 +157,5 @@ is bind-mounted at `/app`. The frontend runs on the host with Node 26 (`frontend
 - Conventional Commits: one logical change per commit, one subject line.
 - The Definition of Done lives in `CONTRIBUTING.md`. Significant decisions get an ADR in
   `docs/adr/`. The README roadmap is updated in the pull request that completes a step.
-- Never commit secrets or `.env` files. `.env.example` and `frontend/config.development.json` are committed
-  on purpose and contain no secrets.
+- Never commit secrets or `.env` files. `.env.example` and `frontend/config.development.json` are
+  committed on purpose and contain no secrets.
