@@ -4,12 +4,13 @@
 - **Date:** 2026-12-11
 - **Deciders:** Oscar Alfaro
 - **Related:** ADR 0003 (sync Django, background jobs), ADR 0004 (API conventions; this ADR
-  replaces its "JWT in Slice 1" plan), ADR 0007 (environments, database roles, DNS)
+  replaces its "JWT in Slice 1" plan), ADR 0006 (CI), ADR 0007 (environments, database roles,
+  DNS)
 
 ## Context
 
-Slice 1 turns Accrubook into a multi-tenant SaaS. The vocabulary (tenant, user, membership,
-role, invitation, tenant settings, active tenant) is defined in `CONTEXT.md`.
+Slice 1 turns Accrubook into a multi-tenant application. The vocabulary (tenant, user,
+membership, role, tenant settings, active tenant) is defined in `CONTEXT.md`.
 
 Constraints set before the design:
 
@@ -18,7 +19,7 @@ Constraints set before the design:
 - Tenant isolation is proven with negative controls, not assumed.
 - A tenant needs a place for its own settings; a later slice adds an "AI enabled" option.
 - One person may work for several consultancies.
-- Anyone can sign up and create a tenant (self-serve SaaS).
+- Accrubook becomes a self-serve SaaS, but not in Slice 1 (see "Deferred").
 
 Facts that shaped the decision:
 
@@ -27,8 +28,8 @@ Facts that shaped the decision:
 2. The application reaches PostgreSQL through PgBouncer in transaction mode (ADR 0007, fact 4):
    a session-level `SET` can reach another client through a reused server connection.
 3. Until custom domains exist, the SPA (`*.workers.dev`) and the API (`*.up.railway.app`) are on
-   different sites, so a browser treats an API cookie as a third-party cookie. With
-   `accrubook.com` and `api.accrubook.com` they are the same site.
+   different sites, so a browser treats an API cookie as a third-party cookie and a `SameSite`
+   cookie is not sent. With `accrubook.com` and `api.accrubook.com` they are the same site.
 4. DRF's `SessionAuthentication` returns no `WWW-Authenticate` challenge, so an unauthenticated
    request gets `403`, not the `401` that ADR 0004 promises for Slice 1 (checked in
    `rest_framework/authentication.py`: it inherits `authenticate_header`, which returns `None`).
@@ -37,10 +38,21 @@ Facts that shaped the decision:
    model from the start, and changing `AUTH_USER_MODEL` after its tables exist is not supported
    by `makemigrations`.
 6. `uuid.uuid7()` is in the standard library from Python 3.14; the project runs Python 3.13.
-7. ADR 0003 plans background jobs (Slice 6) for slow integrations such as email; no job runner
-   exists yet.
+7. Local development and CI run the `postgres:17-alpine` image from `docker-compose.yml`, and the
+   application connects as `POSTGRES_USER`, which that image creates as a superuser. Checked on
+   2026-12-11 in the local stack: the application's role has `rolsuper` and `rolbypassrls` both
+   true. A superuser bypasses row-level security even with `FORCE ROW LEVEL SECURITY`, so a test
+   suite connected as it proves nothing about RLS.
 
 ## Decision
+
+### Scope of Slice 1
+
+Slice 1 delivers: tenants, users, memberships with the roles `owner` and `member`, sign-in and
+sign-out with Django sessions, an active tenant checked again on every request, row-level
+security with an application role without `BYPASSRLS`, tenant settings, and a management command
+that creates a tenant with its first owner. Accounts exist only when the operator creates them:
+an invite-only demo.
 
 ### Tenants, users and memberships
 
@@ -54,6 +66,8 @@ Facts that shaped the decision:
 - **Tenant settings** is a separate table, one row per tenant, with typed columns (no JSON
   bag), so each option gets model and database validation. Later options, such as "AI
   enabled", are new columns.
+- A management command creates a tenant, its settings and its first owner in one transaction.
+  The owner's password is never passed on the command line.
 
 ### Authentication: Django sessions, not JWT
 
@@ -65,9 +79,12 @@ Facts that shaped the decision:
 - A session authentication class that sends a `WWW-Authenticate` challenge keeps ADR 0004's
   `401` for unauthenticated requests.
 - The session key rotates on sign-in, sign-out, password change and active tenant switch.
-  Sessions have an idle and an absolute timeout. A password change or reset ends every other
-  session of that user.
+  Sessions have an idle and an absolute timeout. A password change ends every other session of
+  that user.
 - Passwords use Django's default hasher and its password validators. No new dependency.
+- Sign-in is throttled per client IP and per email address. Throttle counters move to Django's
+  database cache, shared by every worker (closes issue #21), instead of a new service.
+- A failed sign-in gives the same answer whether the email or the password was wrong.
 
 ### The active tenant
 
@@ -89,11 +106,24 @@ Facts that shaped the decision:
   the first such table.
 - The tenant setting is applied with `SET LOCAL` (transaction-scoped) inside the request's
   transaction, never with a session-level `SET` (fact 2).
-- The application connects with a role created in SQL without `BYPASSRLS`; the owner role runs
-  migrations only, through the direct endpoint (issue #22).
-- `User`, `Membership`, `Invitation` and the session table are global by design (they are read
-  before a tenant is known, for example to list a user's tenants at sign-in) and stay outside
-  RLS. Code and tests protect them.
+- The application connects with a role created in SQL without `BYPASSRLS` and without
+  `SUPERUSER`; the owner role runs migrations only, through the direct endpoint (issue #22).
+- `User`, `Membership` and the session table are global by design (they are read before a tenant
+  is known, for example to list a user's tenants at sign-in) and stay outside RLS. Code and
+  tests protect them.
+
+### RLS is tested as the application role
+
+- Local development and CI create the same two roles as production: an owner role that runs
+  migrations and an application role without `SUPERUSER` and without `BYPASSRLS`. The test
+  suite and the running application connect as the application role (fact 7).
+- A test fails the suite when the connection's role has `rolsuper` or `rolbypassrls`, so a
+  configuration change cannot silently turn the isolation tests into no-ops.
+- Isolation tests read tenant-owned tables with raw SQL as the application role, without
+  Django's filters: no rows with no tenant set, and none of tenant Y's rows with tenant X set.
+- Negative control, run when the RLS tests are written and recorded in their pull request:
+  the isolation tests must fail with RLS disabled on the table, and must fail when they connect
+  as a superuser. A suite that passes in either case is not testing RLS.
 
 ### Identifiers
 
@@ -101,30 +131,36 @@ Facts that shaped the decision:
   to `uuid7` with the deliberate upgrade to Python 3.14 (fact 6); existing values stay valid.
 - Standard codes keep natural keys (ISO 4217 currencies).
 
-### Sign-up, invitations and email
+### Prerequisite: custom domains
 
-- Self-serve sign-up: a person gives an email, a password and a tenant name. The tenant and its
-  first owner membership are created only after the email address is verified.
-- Owners invite people by email to one tenant with a role. An invitation is single-use, expires,
-  and is stored as a hash of its token. Accepting it creates the user if none exists.
-- Password reset uses Django's token generator.
-- Sign-up, sign-in, password reset and invitation answers never reveal whether an email address
-  has an account; a sign-up for an existing address sends that address an email instead.
-- Sign-up, sign-in, password reset and invitations are throttled per client IP and per email
-  address. Throttle counters move to Django's database cache, shared by every worker (closes
-  issue #21) instead of a new service.
-- Email goes through Django's SMTP backend to a transactional provider (Resend at the start),
-  one sending domain and one credential per environment. No provider SDK: changing provider
-  changes environment variables only.
-- Until the job runner of ADR 0003 exists, email is sent after the transaction commits, with a
-  short SMTP timeout. A failed send is logged and the user can ask for it again; it never
-  rolls back the sign-up.
+Custom domains for the SPA and the API, in staging and in production, are a hard prerequisite of
+Slice 1, not an option: a `SameSite=Lax` session cookie is only sent when the SPA and the API
+are on the same site (fact 3). Slice 1 cannot be deployed to an environment before its custom
+domains answer, and the deploy scripts' fixed URLs (ADR 0007, "Deploy script" and "SPA") move to
+them in the same change.
 
-### Prerequisites
+Open before the domains are set up: ADR 0007 names `staging.accrubook.com` for the staging SPA,
+but each environment's Worker lives in its own Cloudflare account (ADR 0007, fact 50), a zone
+belongs to one account, and a separate zone for a subdomain needs Cloudflare Enterprise
+(Cloudflare DNS docs, "Subdomain setup"). Whether a Workers custom domain can use a zone in
+another account is unverified. The staging SPA may need its own registrable domain in the
+staging account, with the staging API under it; that choice is recorded when it is made.
 
-- Custom domains for the SPA and the API in staging and production (ADR 0007, "DNS"), because
-  session cookies need both on the same site (fact 3).
-- A transactional email provider account with a verified sending domain per environment.
+### Deferred to a later slice
+
+These are part of the self-serve product but not of Slice 1. Each needs its own design when its
+slice starts:
+
+- Self-serve sign-up, which creates a tenant and its first owner.
+- Email verification.
+- Invitations from an owner to an email address.
+- Password reset by email.
+- A transactional email provider (Resend was the first choice, through Django's SMTP backend,
+  one sending domain and credential per environment) and how email is sent before the job
+  runner of ADR 0003 exists.
+
+Until then, the operator creates tenants and owners with the management command, and an owner's
+password is changed while signed in.
 
 ## Alternatives considered
 
@@ -143,7 +179,9 @@ Facts that shaped the decision:
   Slices 2 to 5 and changing the production database role with real data in it.
 - **Integer keys, or integer keys plus a public UUID:** sequential IDs reveal how much data the
   system holds and are easy to guess; two IDs per row make it easy to expose the wrong one.
-- **Operator-created tenants only:** a smaller attack surface, but no self-serve product.
+- **Self-serve sign-up, invitations and email in Slice 1:** the full product at once, but a much
+  larger slice with a public attack surface and an external provider; deferred so that Slice 1
+  proves isolation first.
 - **A separate cache service (Redis) for throttling:** one more service and secret per
   environment for counters that PostgreSQL can hold at this scale.
 
@@ -151,18 +189,22 @@ Facts that shaped the decision:
 
 **Positive**
 
-- A missed tenant filter in code returns no rows instead of another tenant's data.
+- A missed tenant filter in code returns no rows instead of another tenant's data, and CI proves
+  it with the same kind of role that production uses.
 - No token is ever readable by JavaScript in the SPA; revoking access is immediate.
-- No new Python dependency for authentication, email or throttling.
+- No new Python dependency.
 - The tenant model already supports people who work for several consultancies.
 
 **Negative / trade-offs**
 
-- Custom domains and an email provider become blocking prerequisites of Slice 1.
+- Custom domains become a blocking prerequisite of Slice 1.
 - Every authenticated request reads the membership, and every request runs in a transaction.
+- Local development and CI need a database initialisation step that creates two roles, and
+  existing local databases must be recreated.
 - Replacing `auth.User` while its tables exist in staging and production needs a migration plan
   proven first (fact 5).
-- Signing up blocks on an SMTP call until the job runner exists, bounded by the timeout.
+- Until the deferred slice, nobody can join without the operator, and a forgotten password needs
+  the operator.
 - UUID v4 keys are larger than integers and insert in random index order until `uuid7`.
 - Mobile or third-party API clients, if they ever exist, need a separate token mechanism.
 - The README roadmap says sessions instead of JWT, and ADR 0004 gets an amendment that points
