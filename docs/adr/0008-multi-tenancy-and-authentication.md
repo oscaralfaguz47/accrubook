@@ -1,6 +1,6 @@
 # 8. Multi-tenancy and authentication
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-11
 - **Deciders:** Oscar Alfaro
 - **Related:** ADR 0003 (sync Django, background jobs), ADR 0004 (API conventions; this ADR
