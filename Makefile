@@ -8,7 +8,7 @@ INFRA_RAILWAY := npm --prefix infra/railway
 INFRA_CLOUDFLARE := npm --prefix infra/cloudflare
 PRE_COMMIT := uv run --project backend --frozen pre-commit
 
-.PHONY: help setup hooks precommit up down restart logs ps migrate makemigrations schema api-types superuser shell test lint format check image smoke-image frontend-install frontend-dev frontend-check frontend-test frontend-build spa-files infra-install infra-check guardrails-test cloudflare-install railway-cli deploy deploy-spa
+.PHONY: help setup hooks precommit up down restart logs ps migrate makemigrations schema api-types superuser shell test lint format check image smoke-image frontend-install frontend-dev frontend-check frontend-test frontend-build spa-files infra-install infra-check guardrails-test commit-lint-test cloudflare-install railway-cli deploy deploy-spa
 
 
 help: ## Show available commands
@@ -22,7 +22,7 @@ setup: ## First-time setup: create .env (if missing), build images, install fron
 	$(MAKE) frontend-install
 	$(MAKE) infra-install
 
-hooks: ## Install the git pre-commit hook (once per clone, needs uv on the host)
+hooks: ## Install the git pre-commit and commit-msg hooks (once per clone, needs uv on the host)
 	$(PRE_COMMIT) install
 
 up: ## Start all services in the background
@@ -79,10 +79,13 @@ format: ## Auto-fix lint issues and format code (backend + frontend)
 precommit: ## Run every pre-commit hook on all files (not just staged ones)
 	$(PRE_COMMIT) run --all-files
 
-check: lint test frontend-check frontend-test infra-check guardrails-test ## Run everything CI runs (backend, frontend, infra, guardrails)
+check: lint test frontend-check frontend-test infra-check guardrails-test commit-lint-test ## Run everything CI runs (backend, frontend, infra, guardrails, commit lint)
 
 guardrails-test: ## Test the Claude Code hook that refuses maintainer-only commands (.claude/hooks/)
 	python3 -m unittest discover --start-directory .claude/hooks --pattern 'test_*.py'
+
+commit-lint-test: ## Test the commit message lint (scripts/commit_message_lint.py)
+	python3 -m unittest discover --start-directory scripts --pattern 'test_commit_message_lint.py'
 
 # --- Production image -------------------------------------------------------
 
