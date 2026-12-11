@@ -139,12 +139,16 @@ are on the same site (fact 3). Slice 1 cannot be deployed to an environment befo
 domains answer, and the deploy scripts' fixed URLs (ADR 0007, "Deploy script" and "SPA") move to
 them in the same change.
 
-Open before the domains are set up: ADR 0007 names `staging.accrubook.com` for the staging SPA,
+| Environment | SPA                     | API                         | Cloudflare account |
+| ----------- | ----------------------- | --------------------------- | ------------------ |
+| Staging     | `accrubook-staging.com` | `api.accrubook-staging.com` | staging            |
+| Production  | `accrubook.com`         | `api.accrubook.com`         | production         |
+
+Staging has its own registrable domain, so its zone lives in the staging Cloudflare account and
+its cookies are never same-site with production. ADR 0007 first named `staging.accrubook.com`,
 but each environment's Worker lives in its own Cloudflare account (ADR 0007, fact 50), a zone
 belongs to one account, and a separate zone for a subdomain needs Cloudflare Enterprise
-(Cloudflare DNS docs, "Subdomain setup"). Whether a Workers custom domain can use a zone in
-another account is unverified. The staging SPA may need its own registrable domain in the
-staging account, with the staging API under it; that choice is recorded when it is made.
+(Cloudflare DNS docs, "Subdomain setup").
 
 ### Deferred to a later slice
 
