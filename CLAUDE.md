@@ -25,7 +25,8 @@ The Makefile is the single source of commands. Run `make` from the repository ro
 lists every target.
 
 - `make setup`, `make up`, `make down`, `make restart`, `make logs`
-- `make check`: everything CI runs (backend lint + tests, frontend check + tests, infra type check)
+- `make check`: everything CI runs (backend lint + tests, frontend check + tests, infra type check,
+  guardrail hook tests); `make guardrails-test`: test `.claude/hooks/git_guardrails.py`
 - `make infra-install`, `make infra-check`: install `infra/railway/` from its lockfile, type-check it
 - `make railway-cli`: install the pinned Railway CLI (SHA-256 checked); `make deploy`: deploy a
   CI-attested image to one Railway environment (`DEPLOY_ENV`, `IMAGE_DIGEST`, `REVISION`)

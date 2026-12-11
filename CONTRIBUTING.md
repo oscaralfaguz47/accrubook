@@ -36,7 +36,7 @@
 | Where                | What runs                                                | When                     |
 | -------------------- | -------------------------------------------------------- | ------------------------ |
 | Your machine         | pre-commit hooks on staged files (hygiene, Ruff, Prettier, oxlint) | `git commit`   |
-| CI, `make check` job | Backend lint + tests, frontend check + tests, infra type check | Every pull request and push to `main` |
+| CI, `make check` job | Backend lint + tests, frontend check + tests, infra type check, guardrail hook tests | Every pull request and push to `main` |
 | CI, `pre-commit` job | Every hook on all files (`make precommit`)               | Every pull request and push to `main` |
 | CI, `production image` job | Build the production image and smoke-test it (`make image`, `make smoke-image`) | Every pull request |
 | CI, `publish image` job | The same build and smoke test, then push to GHCR, record the digest and attest provenance | Every push to `main` |
@@ -74,6 +74,26 @@ A repository ruleset protects `main` (Settings → Rules → Rulesets → `main`
 check in the ruleset is renamed too. Change it right before merging that pull request.
 
 The reasons behind these rules are in [ADR 0006](docs/adr/0006-ci-and-quality-gates.md).
+
+## Coding agents
+
+`.claude/settings.json` configures Claude Code for everyone who uses it in this repository:
+
+- `attribution` is empty, so the agent adds no trailer, footer or link to commits and pull
+  requests. Authors sign their own work.
+- A `PreToolUse` hook, `.claude/hooks/git_guardrails.py`, refuses the commands reserved for the
+  maintainer: force pushes, pushes to `main`, `git reset --hard`, `git clean -f`,
+  `git branch -D`, discarding uncommitted changes, `gh pr merge`, `gh secret`, GitHub API calls
+  that merge, approve deployments or change settings, `make deploy`, `make deploy-spa`,
+  `make railway-cli`, the deploy scripts, and the Railway, Wrangler and Neon CLIs (except
+  `--version`, `--help` and `wrangler ... --dry-run`). Pushing a feature branch is allowed.
+  It parses the command as a shell would (operators, substitutions, here-documents, `bash -c`,
+  wrappers such as `env` or `sudo`) and fails closed: a command it cannot check is refused.
+  `make guardrails-test` runs its tests, and `make check` includes them.
+
+The hook prevents mistakes; it is not a sandbox. It reads shell syntax only, so a program that
+runs commands itself (a Python or Node script, a git alias) is outside its reach. Keep deny rules
+in your own `.claude/settings.local.json` as a second layer.
 
 ## Commit messages
 
