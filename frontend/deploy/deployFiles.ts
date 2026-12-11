@@ -10,8 +10,15 @@ export class DeployFilesError extends Error {
   override name = 'DeployFilesError'
 }
 
-/** Fails if the build output already holds a file the deploy writes or must not ship. */
+/**
+ * Fails unless the build output is a finished SPA at the top level (an archive with an extra
+ * folder level would otherwise deploy a site with no index.html), or if it already holds a
+ * file the deploy writes or must not ship.
+ */
 export function checkBuildOutput(topLevelNames: readonly string[]): void {
+  if (!topLevelNames.includes('index.html')) {
+    throw new DeployFilesError('The build has no index.html at its top level.')
+  }
   const found = FORBIDDEN_IN_BUILD.filter((name) => topLevelNames.includes(name))
   if (found.length > 0) {
     throw new DeployFilesError(`The build must not contain ${found.join(', ')}.`)

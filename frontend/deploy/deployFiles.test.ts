@@ -87,6 +87,10 @@ describe('checkBuildOutput', () => {
     expect(() => checkBuildOutput(['index.html', 'assets'])).not.toThrow()
   })
 
+  it('refuses a build with no index.html at the top level', () => {
+    expect(() => checkBuildOutput(['dist'])).toThrow('no index.html')
+  })
+
   it.each(['config.json', '_headers', '_redirects', '404.html'])(
     'refuses a build with %s',
     (name) => {
