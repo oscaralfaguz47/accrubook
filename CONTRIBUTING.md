@@ -205,6 +205,64 @@ Never run these commands against production: production changes only through the
 Check the files without printing them: `grep -c -- -pooler <file>` prints `0` for the direct URL
 and `1` for the pooled one.
 
+## Creating a tenant
+
+Until self-serve sign-up exists, the operator onboards each consultancy with one command
+(ADR 0008, #59). It creates the tenant, its settings and its first owner in one transaction.
+If the owner's email already belongs to a user (in any letter case), that user becomes the
+owner and keeps their password; otherwise the command asks for a new password. It never takes
+the password as an argument.
+
+Locally:
+
+```sh
+docker compose exec backend python manage.py create_tenant \
+  --name "Acme Consulting" --owner-email owner@example.com
+```
+
+If the email belongs to an existing user and `--password-stdin` is given, the command does not
+read standard input and says so on stderr: the user is reused and their password is unchanged.
+
+Production changes go through the deploy pipeline. Operator commands such as `create_tenant`
+are the documented exception: they change data, never schema or code, and run inside the
+deployed `api` container with that environment's variables, through `railway ssh`. The
+environment must run an image that contains the command.
+
+`railway ssh` connects with an SSH key registered on a Railway account, and project tokens
+cannot manage SSH keys (Railway CLI docs, `railway ssh`). The docs do not say that a project
+token can open the connection, so the runbook uses your personal session, which also reaches
+production: log in, run the command, log out.
+
+1. Log in: `railway login`.
+2. From a real terminal (the prompt needs one), open a shell in the container:
+
+   ```sh
+   railway ssh --project accrubook --environment staging --service api
+   ```
+
+3. Inside the container:
+
+   ```sh
+   python manage.py create_tenant --name "Acme Consulting" --owner-email owner@example.com
+   ```
+
+   Type the password twice at the prompt. The command prints the tenant's id.
+
+4. Leave the container and log out: `railway logout`. It deletes the session the CLI saved on
+   your machine.
+5. Check the tenant, its settings and the owner's membership in `/admin/`.
+
+If the prompt does not work over `railway ssh`, replace steps 2 and 3 with a piped password. It
+is read without echo, never appears on a command line, and is removed from the shell afterwards:
+
+```sh
+read -rs PW && printf '%s\n' "$PW" | railway ssh --project accrubook --environment staging \
+  --service api -- python manage.py create_tenant --name "Acme Consulting" \
+  --owner-email owner@example.com --password-stdin; unset PW
+```
+
+For production, replace `staging` with `production`.
+
 ## Setting Railway secrets
 
 Secrets live in Railway, per environment. `infra/railway/railway.ts` only declares them with
