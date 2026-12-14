@@ -119,6 +119,14 @@ an invite-only demo.
   suite and the running application connect as the application role (fact 7).
 - A test fails the suite when the connection's role has `rolsuper` or `rolbypassrls`, so a
   configuration change cannot silently turn the isolation tests into no-ops.
+- Amendment (2026-12-14, #58): the application role has no `TRUNCATE` in any environment, the
+  test database included, because `TRUNCATE` ignores row-level security. Its privileges live
+  in one file, `infra/postgres/app-role-privileges.sql`, used locally, in CI and in Neon. As a
+  consequence the suite has no transactional tests (`TransactionTestCase`,
+  `django_db(transaction=True)`): Django flushes after them with `TRUNCATE`, through the test
+  connection. Granting `TRUNCATE` in the test database only was rejected: the tests would no
+  longer run with production's privileges. A guard test fails the suite if the role can
+  `TRUNCATE` any table.
 - Isolation tests read tenant-owned tables with raw SQL as the application role, without
   Django's filters: no rows with no tenant set, and none of tenant Y's rows with tenant X set.
 - Negative control, run when the RLS tests are written and recorded in their pull request:

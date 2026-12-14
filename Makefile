@@ -43,8 +43,8 @@ ps: ## List running services
 
 # --- Django -----------------------------------------------------------------
 
-migrate: ## Apply database migrations
-	$(BACKEND) python manage.py migrate
+migrate: ## Apply database migrations as the owner role (DATABASE_DIRECT_URL), as production does
+	$(BACKEND) bin/predeploy
 
 makemigrations: ## Create new migrations from model changes (and format them)
 	$(BACKEND) python manage.py makemigrations

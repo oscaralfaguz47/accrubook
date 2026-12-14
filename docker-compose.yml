@@ -8,10 +8,16 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      # Read by infra/postgres/init/10-roles.sh when the volume is first created (ADR 0008).
+      DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD:?set DB_OWNER_PASSWORD in .env (see .env.example)}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?set DB_APP_PASSWORD in .env (see .env.example)}
     ports:
       - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432" # reachable only from this machine
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      # Runs once, on an empty volume: creates the owner and application roles.
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./infra/postgres:/accrubook-postgres:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
