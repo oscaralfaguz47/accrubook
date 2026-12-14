@@ -106,6 +106,34 @@ def test_an_existing_user_becomes_the_owner_whatever_the_case_of_the_email():
     assert "existing user" in output
 
 
+def test_password_stdin_for_an_existing_user_is_ignored_and_says_so():
+    existing = User.objects.create_user("ana@example.com", PASSWORD)
+    stdin = io.StringIO("another-long-passphrase\n")
+    out, err = io.StringIO(), io.StringIO()
+
+    call_command(
+        "create_tenant",
+        "--name",
+        "Acme Consulting",
+        "--owner-email",
+        "ANA@Example.com",
+        "--password-stdin",
+        stdin=stdin,
+        stdout=out,
+        stderr=err,
+    )
+
+    assert list(User.objects.all()) == [existing]
+    existing.refresh_from_db()
+    assert existing.check_password(PASSWORD)
+    assert Membership.objects.get().user == existing
+    assert stdin.tell() == 0
+    assert "ana@example.com" in err.getvalue()
+    assert "password unchanged" in err.getvalue()
+    assert "standard input ignored" in err.getvalue()
+    assert "another-long-passphrase" not in out.getvalue() + err.getvalue()
+
+
 def test_an_inactive_user_is_refused_as_owner():
     User.objects.create_user("ana@example.com", PASSWORD, is_active=False)
 

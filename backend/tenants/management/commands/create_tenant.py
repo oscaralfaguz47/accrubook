@@ -74,6 +74,12 @@ class Command(BaseCommand):
         self.stdout.write(
             f"Created tenant {tenant.name} ({tenant.pk}) with owner {owner.email} ({who})."
         )
+        if password is None and options["password_stdin"]:
+            # A piped password that was not used must not pass unnoticed.
+            self.stderr.write(
+                f"{owner.email} is an existing user and was reused: password unchanged, "
+                "standard input ignored."
+            )
 
     def _read_password(self, options) -> str:
         stdin = options.get("stdin", sys.stdin)
