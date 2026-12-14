@@ -134,6 +134,39 @@ refactor(payments): extract pricing service
 What reaches `main` is the merge commit (`Merge pull request #n from <branch>`, then the pull
 request title) and the pull request's commits, so every part of it was linted before the merge.
 
+## Local database roles
+
+The local and CI database has the same two roles as staging and production (ADR 0008):
+
+| Role | Used by | Can |
+|---|---|---|
+| `accrubook_owner` | `make migrate` (`DATABASE_DIRECT_URL`), creating the test database | own the database, create tables; `BYPASSRLS` like Neon's `neondb_owner` |
+| `accrubook_app` | the running API and the test suite (`DATABASE_URL`) | read and write rows only |
+
+`infra/postgres/init/10-roles.sh` creates them when the `db` volume is first created, and the
+application role's privileges come from `infra/postgres/app-role-privileges.sql`, the only place
+they are defined (#22 runs the same file in Neon). The script also sets those privileges as
+defaults in `template1`, so the test database that pytest-django creates gets exactly the same
+ones. **That `template1` change is for the throwaway local and CI container only: never apply
+it, or the init script, to Neon.**
+
+The init script runs only on an empty volume. A database created before the roles existed has
+to be recreated, which deletes its local data:
+
+```sh
+make down
+docker volume rm accrubook_postgres_data
+make up
+make migrate
+```
+
+`core/tests/test_database_role.py` fails the suite when it runs as a role that is a superuser,
+has `BYPASSRLS`, owns a table, can create tables or can `TRUNCATE`. The suite therefore has no
+transactional tests (`django_db(transaction=True)`, `TransactionTestCase`): Django resets the
+database after each of them with `TRUNCATE`, which ignores row-level security, and the
+application role does not have it in any environment (ADR 0008). Use `TestCase` and
+`captureOnCommitCallbacks` for `on_commit` code.
+
 ## Running commands against Neon staging
 
 Some checks need the real staging database, for example running `migrate` from the production

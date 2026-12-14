@@ -69,7 +69,12 @@ curl http://localhost:8000/api/health/
 |---|---|
 | Host | `127.0.0.1` |
 | Port | `POSTGRES_HOST_PORT` from your `.env` (default `5432`) |
-| Database / user / password | `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` from your `.env` |
+| Database | `POSTGRES_DB` from your `.env` |
+| User / password | `accrubook_app` / `DB_APP_PASSWORD` to see the data as the application does; `accrubook_owner` / `DB_OWNER_PASSWORD` to change the schema |
+
+The database has two roles besides the container's bootstrap superuser (`POSTGRES_USER`): the
+application and the tests connect as `accrubook_app`, which row-level security applies to, and
+`make migrate` runs as `accrubook_owner` (ADR 0008). See CONTRIBUTING, "Local database roles".
 
 Use `127.0.0.1` rather than `localhost`: the port is published on IPv4 only, and some clients try IPv6 first.
 
