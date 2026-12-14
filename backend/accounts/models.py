@@ -48,3 +48,14 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def __str__(self) -> str:
         return self.email
+
+    # The whole address is stored in lowercase (ADR 0009), so the application and the
+    # Lower("email") constraint agree. clean() runs before form uniqueness checks; save() covers
+    # code that writes without a form.
+    def clean(self):
+        super().clean()
+        self.email = self.email.lower()
+
+    def save(self, *args, **kwargs):
+        self.email = self.email.lower()
+        super().save(*args, **kwargs)
