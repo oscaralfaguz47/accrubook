@@ -69,6 +69,10 @@ the admin down until the next deploy (fact 5). Before production is approved, th
 repeats the read-only check and creates a Neon branch of production as a restore point. Every
 other Slice 1 change stays backward compatible with the previous image (ADR 0007).
 
+Production has been frozen since `bb7dd46`, so in production the switch ships together with
+everything merged to `main` since then: it is the only schema change in that deploy, but not
+the only change. Nothing more is merged to `main` until production has approved that deploy.
+
 ## Alternatives considered
 
 - **Keep the `auth_user` table and convert it in place** (`db_table = "auth_user"`, then

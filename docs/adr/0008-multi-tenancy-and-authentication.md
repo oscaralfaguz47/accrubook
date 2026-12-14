@@ -111,6 +111,13 @@ an invite-only demo.
 - `User`, `Membership` and the session table are global by design (they are read before a tenant
   is known, for example to list a user's tenants at sign-in) and stay outside RLS. Code and
   tests protect them.
+- Amendment (2026-12-14, #59): `Tenant` is global too, for the same reason: listing a user's
+  tenants at sign-in needs each tenant's name before any tenant is set, and a policy that
+  matched the tenant setting would hide them. It holds no business data, only the name and the
+  creation time. The trade-off: the application role can read every tenant's name, so the
+  query that lists a user's tenants is the only thing that scopes that list; #61 tests that it
+  returns only tenants where the user has an active membership. Tenant settings stays the first
+  tenant-owned table under RLS (#62).
 
 ### RLS is tested as the application role
 
