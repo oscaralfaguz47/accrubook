@@ -173,8 +173,9 @@ Built as vertical slices, each one deployed to production:
     - [x] API on Railway staging and production, Neon PostgreSQL, production deploys approved by
           a person
     - [ ] Frontend on Cloudflare Workers: one attested build, deployed to staging and production
-    - [ ] Custom domains (optional)
-- [ ] **Slice 1:** tenants and authentication (JWT)
+    - [ ] Custom domains: required before Slice 1, because session cookies need the SPA and the
+          API on the same site (ADR 0008)
+- [ ] **Slice 1:** tenants and authentication (sessions)
 - [ ] **Slice 2:** legal entities, clients and projects
 - [ ] **Slice 3:** consultants and effective-dated rate cards
 - [ ] **Slice 4:** time reporting and approval workflow

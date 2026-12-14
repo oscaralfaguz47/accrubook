@@ -8,7 +8,8 @@
   (PR B: the deploy script and the `deploy staging` job, with their evidence); 2026-12-10 (step 5k:
   production bootstrap and the `deploy production` job, with their evidence); 2026-12-10 (deploys
   move to the Deploy workflow, ADR 0006); 2026-12-10 (step 5l: the SPA on Cloudflare Workers
-  static assets, with its evidence)
+  static assets, with its evidence); 2026-12-11 (staging moves to its own domain,
+  `accrubook-staging.com`, ADR 0008)
 - **Related:** ADR 0002 (hosting), ADR 0003 (sync Django), ADR 0005 (frontend, isolated tools),
   ADR 0006 (CI and quality gates)
 - **Spike:** Railway project `accrubook-spike`, deleted after the spike
@@ -227,8 +228,8 @@ Step 5l (the SPA) added four more, checked on 2026-12-10 with Wrangler 4.171.0:
 
 | Layer    | Staging                          | Production                 |
 | -------- | -------------------------------- | -------------------------- |
-| SPA      | `staging.accrubook.com`          | `accrubook.com`            |
-| API      | `api.staging.accrubook.com`      | `api.accrubook.com`        |
+| SPA      | `accrubook-staging.com`          | `accrubook.com`            |
+| API      | `api.accrubook-staging.com`      | `api.accrubook.com`        |
 | Railway  | environment `staging`            | environment `production`   |
 | Neon     | project `accrubook-staging`      | project `accrubook-prod`   |
 | Database | PostgreSQL 17                    | PostgreSQL 17              |
@@ -477,7 +478,10 @@ Rollback means deploying a previous digest. This is only safe because of the nex
 
 ### DNS
 
-- DNS moves to **Cloudflare (Free plan)**; Vercel stays the registrar. The API records are
+- Each domain's zone is on **Cloudflare (Free plan)**, in the account of its environment:
+  `accrubook.com` in the production account, `accrubook-staging.com` in the staging account
+  (ADR 0008, "Prerequisite: custom domains"). For `accrubook.com`, Vercel stays the registrar;
+  only the nameservers move. The API records are
   **DNS only**, so Railway terminates TLS with its own certificate. Proxying through Cloudflare
   would require weakening the origin certificate check ("Full" instead of "Full (strict)").
 

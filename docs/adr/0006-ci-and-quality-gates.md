@@ -169,3 +169,8 @@ public. Before that change, the full git history was checked for committed secre
   `SPA build` is a required check in the ruleset, so a build that breaks cannot merge.
   Wrangler lives in a fourth isolated npm project, `infra/cloudflare/`, with its own Dependabot
   entry; it is installed only in the deploy jobs, with `--ignore-scripts`.
+- **2026-12-11, required checks.** The ruleset section above names two required checks; the
+  ruleset on `main` requires five, all from GitHub Actions: `make check`, `pre-commit`,
+  `production image`, `SPA build` and `commit messages`. The branch must be up to date with
+  `main` before merging, merge commits are the only merge method, and force pushes and deletion
+  stay blocked with an empty bypass list. Read back with `gh ruleset view` on 2026-12-11.
