@@ -12,4 +12,6 @@ cd "$(dirname "$0")/.."
 : "${DATABASE_DIRECT_URL:?DATABASE_DIRECT_URL is required to run migrations}"
 export DATABASE_URL="$DATABASE_DIRECT_URL"
 
-exec python manage.py migrate --noinput
+# migrate_with_user_swap switches auth.User to accounts.User once, then runs migrate (ADR 0009).
+# #66 goes back to plain `migrate --noinput` once staging and production have switched.
+exec python manage.py migrate_with_user_swap
