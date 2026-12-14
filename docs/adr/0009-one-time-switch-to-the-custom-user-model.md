@@ -69,9 +69,14 @@ the admin down until the next deploy (fact 5). Before production is approved, th
 repeats the read-only check and creates a Neon branch of production as a restore point. Every
 other Slice 1 change stays backward compatible with the previous image (ADR 0007).
 
-Production has been frozen since `bb7dd46`, so in production the switch ships together with
-everything merged to `main` since then: it is the only schema change in that deploy, but not
-the only change. Nothing more is merged to `main` until production has approved that deploy.
+Production has been frozen since `bb7dd46`, and #59 was merged before production approved the
+switch, so in production the switch ships together with #59 and everything else merged to
+`main` since `bb7dd46`. #59 is additive only (three `CREATE TABLE`, no `ALTER` or `DROP` on an
+existing table), so the switch is still the only change in that deploy that is not backward
+compatible. Until production has approved that deploy, only docs-only changes are merged to
+`main`. Each merge starts a new Deploy run whose production job replaces the pending one
+(CONTRIBUTING, "Deploying to production"); with docs-only merges, the run that is approved
+deploys the code that was already reviewed.
 
 ## Alternatives considered
 
