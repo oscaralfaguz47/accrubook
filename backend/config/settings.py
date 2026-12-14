@@ -34,6 +34,7 @@ INSTALLED_APPS = [
     # Local apps
     "core",
     "accounts",
+    "tenants",
     "currencies",
 ]
 
