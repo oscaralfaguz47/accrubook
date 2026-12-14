@@ -50,6 +50,9 @@ make up         # starts PostgreSQL and the API
 make migrate    # applies database migrations
 ```
 
+A local database created before the custom user model (ADR 0009) needs `make migrate` once; see
+CONTRIBUTING, "Switching an existing local database to the custom user model".
+
 Check that it works:
 
 ```bash

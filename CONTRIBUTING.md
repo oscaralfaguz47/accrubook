@@ -167,6 +167,18 @@ database after each of them with `TRUNCATE`, which ignores row-level security, a
 application role does not have it in any environment (ADR 0008). Use `TestCase` and
 `captureOnCommitCallbacks` for `on_commit` code.
 
+One module is an exception, and the only one: `accounts/tests/test_migrate_with_user_swap.py`
+connects as the owner role to a scratch database of its own, because the switch to the custom
+user model drops and creates tables (ADR 0009). The default connection stays the application
+role. #66 deletes that module.
+
+### Switching an existing local database to the custom user model
+
+`make migrate` runs `migrate_with_user_swap` (ADR 0009). A local database created before the
+switch needs it once after pulling that change; until then `migrate` and `makemigrations` fail
+with `InconsistentMigrationHistory`. It refuses to run if `auth_user` or the admin log hold
+rows: recreate the database instead (see above), which deletes its local data.
+
 ## Running commands against Neon staging
 
 Some checks need the real staging database, for example running `migrate` from the production
