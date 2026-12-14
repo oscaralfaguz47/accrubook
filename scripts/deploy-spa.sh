@@ -29,8 +29,9 @@ fail() {
 case "$environment" in
   staging)
     account_id="fd32f91528bfdae179e09eb6316a2d92"
-    site_url="https://accrubook-staging.accrubook-staging.workers.dev"
-    api_url="https://api-staging-35e97a35.up.railway.app"
+    # Custom domains, same site, so the session cookie reaches the API (ADR 0008).
+    site_url="https://accrubook-staging.com"
+    api_url="https://api.accrubook-staging.com"
     ;;
   production)
     account_id="30cee8d54cc34935c9f06d74f8494203"

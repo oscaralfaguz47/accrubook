@@ -25,7 +25,7 @@ fail() {
 # Each environment's public health URL, fixed here like the trust anchors above: railway config
 # does not manage domains (ADR 0007, fact 27).
 case "$environment" in
-  staging) health_url="https://api-staging-35e97a35.up.railway.app/api/health/" ;;
+  staging) health_url="https://api.accrubook-staging.com/api/health/" ;;
   production) health_url="https://api-production-b56116b0.up.railway.app/api/health/" ;;
   *) fail "Unknown environment '$environment'; expected staging or production." ;;
 esac
