@@ -206,7 +206,7 @@ password is changed while signed in.
 - Local development and CI need a database initialisation step that creates two roles, and
   existing local databases must be recreated.
 - Replacing `auth.User` while its tables exist in staging and production needs a migration plan
-  proven first (fact 5).
+  proven first (fact 5); ADR 0009 records it.
 - Until the deferred slice, nobody can join without the operator, and a forgotten password needs
   the operator.
 - UUID v4 keys are larger than integers and insert in random index order until `uuid7`.
