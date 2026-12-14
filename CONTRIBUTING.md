@@ -14,7 +14,9 @@
    commit again. If the message breaks a rule in [Commit messages](#commit-messages), the commit
    stops and your message stays in `.git/COMMIT_EDITMSG`.
 4. Run `make check` before pushing.
-5. Open a pull request into `main`. It can only be merged when CI passes (see below).
+5. Open a pull request into `main`. It can only be merged when CI passes (see below). Open it as
+   a draft if it must wait for a production approval (see
+   [Deploying to production](#deploying-to-production)).
 
 ## Tools on your machine
 
@@ -323,6 +325,15 @@ If a check is not met yet, for example an update still inside its cooldown, leav
 pending: production keeps its current image, and CI and staging deploys go on for the next merges.
 **Reject** only to refuse that digest for good. A rejected run is not retried; the next merge asks
 again.
+
+A pending approval does not hold its place. `deploy production` waits in the concurrency group
+`deploy-production`, and the next merge's Deploy run replaces the pending job and cancels it
+(seen with run 49338741661). The run to approve is always the newest one, and it deploys
+everything merged since production's current image.
+
+**Pull requests that must wait for a production approval** (for example, a change that must not
+reach production in the same deploy as the one pending) are opened as drafts. A draft cannot be
+merged; mark it ready for review only after the approval.
 
 **Rollback:** revert the change on `main` with a pull request. The revert is a new image that goes
 through CI, staging and approval like any other change. Never fix production by hand in Railway:
