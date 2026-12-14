@@ -58,10 +58,11 @@ export default defineRailway((ctx) => {
       DJANGO_HTTPS_ONLY: "true",
       DJANGO_LOG_JSON: "true",
       DJANGO_API_DOCS_ENABLED: isProduction ? "false" : "true",
-      // Railway resolves ${{...}} to the service's public domain at deploy time.
-      // Staging also answers on its custom domain (ADR 0008). Its generated host stays listed
-      // by name until the switch is complete (#53): the deploy script's health check uses it,
-      // and which domain RAILWAY_PUBLIC_DOMAIN names once a custom domain exists is unverified.
+      // Railway resolves ${{...}} to the service's public domain at deploy time. Once a custom
+      // domain exists, RAILWAY_PUBLIC_DOMAIN names it instead of the generated host (staging,
+      // Deploy run 49319000895: the generated host answered 400). Staging's generated host
+      // stays listed by name until the switch is complete (#53), because the deploy script's
+      // health check uses it.
       DJANGO_ALLOWED_HOSTS: isProduction
         ? "${{RAILWAY_PUBLIC_DOMAIN}},healthcheck.railway.app"
         : "${{RAILWAY_PUBLIC_DOMAIN}},api-staging-35e97a35.up.railway.app," +
