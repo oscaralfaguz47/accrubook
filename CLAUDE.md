@@ -5,7 +5,8 @@ payment runs, accounts payable and the ledger. Monorepo with a Django REST API a
 
 ## Repository layout
 
-- `backend/`: Django project (`config/`) and apps (core/, accounts/, tenants/, currencies/). `openapi.yaml` is generated.
+- `backend/`: Django project (`config/`) and apps (`core/`, `accounts/`, `tenants/`,
+  `currencies/`). `openapi.yaml` is generated.
 - `frontend/`: React + TypeScript + Vite app. `frontend/tools/openapi-typescript/` is an isolated
   tool pinned to TypeScript 5 (see ADR 0005).
 - `infra/railway/`: Railway infrastructure as code (`railway.ts`), an isolated Node tool with its
