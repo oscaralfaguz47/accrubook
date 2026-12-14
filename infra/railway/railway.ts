@@ -61,17 +61,18 @@ export default defineRailway((ctx) => {
       // Railway resolves ${{...}} to the service's public domain at deploy time. Once a custom
       // domain exists, RAILWAY_PUBLIC_DOMAIN names it instead of the generated host (staging,
       // Deploy run 49319000895: the generated host answered 400). Staging's generated host
-      // stays listed by name until the switch is complete (#53), because the deploy script's
-      // health check uses it.
+      // stays listed by name until the switch is verified and contracted (#53, step 3).
       DJANGO_ALLOWED_HOSTS: isProduction
         ? "${{RAILWAY_PUBLIC_DOMAIN}},healthcheck.railway.app"
         : "${{RAILWAY_PUBLIC_DOMAIN}},api-staging-35e97a35.up.railway.app," +
           "api.accrubook-staging.com,healthcheck.railway.app",
       // The SPA's exact origin on Cloudflare (one account per environment, ADR 0007). No
       // origin patterns: preview URLs are off, so nothing else may call the API.
+      // Staging lists its custom domain and keeps its workers.dev origin until the switch is
+      // complete (#53).
       CORS_ALLOWED_ORIGINS: isProduction
         ? "https://accrubook.accrubook.workers.dev"
-        : "https://accrubook-staging.accrubook-staging.workers.dev",
+        : "https://accrubook-staging.com,https://accrubook-staging.accrubook-staging.workers.dev",
       // Secrets: set in Railway per environment, never in this file.
       DJANGO_SECRET_KEY: preserve(),
       DATABASE_URL: preserve(),

@@ -23,7 +23,7 @@ Architecture decisions are recorded in [`docs/adr/`](docs/adr/).
 
 | Environment | App | API health |
 |---|---|---|
-| Staging | https://accrubook-staging.accrubook-staging.workers.dev | https://api-staging-35e97a35.up.railway.app/api/health/ |
+| Staging | https://accrubook-staging.com | https://api.accrubook-staging.com/api/health/ |
 | Production | https://accrubook.accrubook.workers.dev | https://api-production-b56116b0.up.railway.app/api/health/ |
 
 Every merge to `main` deploys to staging; production follows once a reviewer approves
