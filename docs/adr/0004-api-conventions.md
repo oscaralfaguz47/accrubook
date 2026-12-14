@@ -131,3 +131,10 @@ Every `4xx` and `5xx` response from the API has the same shape and the content t
 - Document the Problem Details error responses in the OpenAPI schema, so generated clients know the
   error shape.
 - Slice 1: JWT authentication, tenant isolation (`404` for other tenants' data), and `401` responses.
+
+## Amendments
+
+- **2026-12-11, Slice 1 authentication.** ADR 0008 replaces the JWT plan above with Django
+  session cookies. The other Slice 1 follow-ups stand: tenant isolation answers `404`, and
+  unauthenticated requests get `401` through a session authentication class that sends a
+  `WWW-Authenticate` challenge.
